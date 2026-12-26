@@ -106,7 +106,7 @@ def main():
     data = json.dumps({"colab": COLAB_URL, "zip": ZIP_NAME, "recipes": recipes}, ensure_ascii=False).replace("<", "\\u003c")
     page = (ROOT / "src/index.html").read_text(encoding="utf-8").replace("__DATA__", data)
     (DIST / "index.html").write_text(page, encoding="utf-8")
-    for name in ("logic.js", "app.js", "beans.js", "schedule-link.js"):
+    for name in ("logic.js", "app.js", "beans.js", "schedule-link.js", "account.js"):
         shutil.copy(ROOT / "src" / name, DIST / name)
 
     (DIST / ".nojekyll").touch()

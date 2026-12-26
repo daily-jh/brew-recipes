@@ -6,6 +6,10 @@
 - `theName`은 계정의 기존 항목을 찾는 열쇠이므로 바꾸지 않는다.
 - 검사: `XBLOOM_CLI=<비공식 CLI 폴더> python3 -m unittest discover tests` 후 `node --test tests/*.test.js`
 
+## 계정 연동
+
+`src/account.js`가 브라우저에서 xBloom 서버로 직접 로그인하고 등록한다(비공식 CLI와 같은 요청). 비밀번호와 세션은 저장하지 않는다. 비밀번호를 입력받는 페이지이므로 `index.html`의 CSP를 유지하고 외부 스크립트를 넣지 않는다. 판정 규칙은 Colab용 `src/register.py`와 같게 유지한다.
+
 ## 배포
 
 커밋한 뒤 `./publish.sh`를 실행하면 `dist/`가 `gh-pages` 브랜치로 올라가고 https://daily-jh.github.io/brew-recipes/ 에 반영된다.

@@ -37,10 +37,10 @@
         <div class="row"><span>${r.config.dose}g · ${r.water}ml · 분쇄도 ${r.config.grinderSize}</span></div></a></li>`).join('')}</ul>
       <p class="small soft">막대의 진한 부분은 붓는 시간, 옅은 부분은 쉬는 시간이에요.</p>
       <a class="btn" href="https://claude.ai/artifact/NKQzASmYVfzgHmti58Q7F8" target="_blank" rel="noopener">내 원두로 AI 레시피 만들기</a>
-      <h2>한 번에 처리하기</h2>
-      <a class="btn" href="${esc(colab)}" target="_blank" rel="noopener">6종 등록</a>
-      <a class="btn" href="#connect">결과 연결</a>
-      <details><summary>고급 메뉴</summary>${preview
+      <h2>내 xBloom 계정</h2>
+      <a class="btn" href="#account">계정 연동</a>
+      <details><summary>고급 메뉴</summary><ul class="files"><li><span>계정 연동이 안 될 때</span><a href="${esc(colab)}" target="_blank" rel="noopener">Colab으로 등록</a></li>
+        <li><span>Colab 결과나 공유 링크</span><a href="#connect">결과 연결</a></li></ul>${preview
         ? '<p class="soft">미리보기에서는 파일을 내려받을 수 없어요. 배포한 홈페이지에서 쓸 수 있어요.</p>'
         : `<ul class="files">${recipes.map(r => `<li><span>${esc(r.title)}</span><a href="configs/${r.slug}.json" download>JSON</a></li>`).join('')}
           <li><span>PC용 등록 도구와 설정</span><a href="${encodeURIComponent(zip)}" download>ZIP</a></li></ul>`}</details>`;
@@ -49,12 +49,10 @@
   function action(r) {
     const s = state(r), rec = links[r.slug] || {}, detail = rec.result && rec.result.detail;
     const open = main => `<a class="btn ${main}" href="${esc(rec.url)}" target="_blank" rel="noopener">${main ? 'xBloom에서 열기' : '이전 링크 열기'}</a>`;
-    const register = `<a class="btn main" href="${esc(colab)}" target="_blank" rel="noopener">아이폰에서 ${s === 'none' ? '등록' : '다시 확인'}</a>`;
-    const steps = `<ol class="steps small"><li>Colab에서 <b>${esc(r.config.theName)}</b>를 고르고 ▶를 누르세요.</li>
-      <li>xBloom 이메일과 비밀번호는 Colab에서만 입력하세요.</li>
-      <li>‘결과 복사’를 누르고 돌아와 <a href="#connect">결과 연결</a>에 붙여 넣으세요.</li></ol>`;
+    const register = `<a class="btn main" href="#account-${r.slug}">${s === 'none' ? '내 계정에 등록' : '계정에서 다시 확인'}</a>`;
+    const steps = '<p class="small soft note">xBloom에 로그인해 계정에 있는지 먼저 확인하고, 없을 때만 새로 만들어요.</p>';
     if (s === 'verified') return open('main') + '<p class="small soft note">계정에 저장된 값이 이 레시피와 일치해요.</p>';
-    if (s === 'unverified') return open('main') + `<p class="small soft note">링크는 연결됐지만 저장된 값은 아직 비교하지 않았어요. <a href="${esc(colab)}" target="_blank" rel="noopener">Colab에서 값 확인하기</a></p>`;
+    if (s === 'unverified') return open('main') + `<p class="small soft note">링크는 연결됐지만 저장된 값은 아직 비교하지 않았어요. <a href="#account-${r.slug}">계정에서 값 확인하기</a></p>`;
     if (s === 'saved') return `<a class="btn main" href="#connect">공유 링크 연결</a><p class="small soft note">계정에 값이 맞게 저장됐어요. xBloom 앱의 내 레시피에서 바로 추출할 수 있고, 공유 메뉴의 링크를 여기에 연결할 수도 있어요.${detail ? ' ' + esc(detail) : ''}</p>`;
     if (s === 'recheck') return register + `<p class="small warn note">연결된 링크가 지금 설정과 같은지 알 수 없어요.${r.original ? ` ${r.original.water}ml 원본 링크일 수 있어요.` : ''}</p>${steps}${open('')}`;
     if (s === 'problem') return register + `<p class="small warn note"><b>${LABELS[rec.result.status]}</b>${detail ? `<br>${esc(detail)}` : ''}</p>${steps}`;
@@ -111,13 +109,18 @@
       <p class="small soft note">${canStore ? '연결한 링크는 이 브라우저에만 저장돼요. Safari가 오래 쓰지 않은 저장값을 지울 수 있으니, 사라지면 등록 결과를 다시 연결하세요.' : '이 브라우저가 저장을 막고 있어 페이지를 닫으면 링크가 사라져요.'}</p>`;
   }
 
+  const account = first => `<a class="link" href="${first ? '#' + first.slug : '#'}">${first ? esc(first.title) : '목록'}</a><h1 tabindex="-1">내 xBloom 계정</h1><div id="account"></div>`;
+  function save(result) { links = importText(recipes, links, JSON.stringify(result), now()).store; write(KEY, links); }
+
   const route = () => { let h = ''; try { h = decodeURIComponent(location.hash.slice(1)); } catch {} return h.split(/[/=]/).filter(Boolean).at(-1) || ''; };
 
   function render() {
     const name = route(), r = recipes.find(x => x.slug === name);
-    view.innerHTML = r ? detail(r) : name === 'connect' ? connect() : list();
+    const linking = /^account(?:-(.+))?$/.exec(name), first = linking && recipes.find(x => x.slug === linking[1]);
+    view.innerHTML = linking ? account(first) : r ? detail(r) : name === 'connect' ? connect() : list();
+    if (linking) BrewAccount.mount(document.getElementById('account'), { recipes, first: first && first.slug, save });
     if (r) brewSchedule(document.getElementById('schedule'), { title: r.title, config: r.config, ice: r.ice || 0 });
-    document.getElementById('bean-shops').hidden = Boolean(r) || name === 'connect';
+    document.getElementById('bean-shops').hidden = Boolean(r || linking) || name === 'connect';
     document.title = r ? `${r.title} · 지훈의 브루 레시피` : '지훈의 브루 레시피';
   }
 
