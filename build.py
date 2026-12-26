@@ -109,6 +109,11 @@ def main():
     for name in ("logic.js", "app.js", "beans.js", "schedule-link.js", "account.js"):
         shutil.copy(ROOT / "src" / name, DIST / name)
 
+    shutil.copytree(ROOT / "src/fonts", DIST / "fonts", ignore=shutil.ignore_patterns("*.py", "glyphs.txt"))
+    drawn = set((ROOT / "src/fonts/glyphs.txt").read_text(encoding="utf-8"))
+    missing = {c for f in [DIST / "index.html", *DIST.glob("*.js")] for c in f.read_text(encoding="utf-8") if "가" <= c <= "힣"} - drawn
+    if missing:
+        raise SystemExit(f"글꼴에 없는 글자: {''.join(sorted(missing))}  (README의 '글꼴'대로 다시 만드세요)")
     (DIST / ".nojekyll").touch()
 
     source = register_source(recipes)

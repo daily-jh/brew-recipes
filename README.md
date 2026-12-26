@@ -10,6 +10,17 @@
 
 `src/account.js`가 브라우저에서 xBloom 서버로 직접 로그인하고 등록한다(비공식 CLI와 같은 요청). 비밀번호와 세션은 저장하지 않는다. 비밀번호를 입력받는 페이지이므로 `index.html`의 CSP를 유지하고 외부 스크립트를 넣지 않는다. 판정 규칙은 Colab용 `src/register.py`와 같게 유지한다.
 
+## 화면
+
+- 색은 뜻 하나씩만 맡는다: 파랑은 물, 녹색은 누를 수 있는 것과 정상, 주황은 확인 필요.
+- 첫 화면은 마지막으로 고른 레시피를 크게 보여 주고, 아래 목록에서 바꾼다. 주소는 `#<slug>` 상세, `#account` 계정 연동, `#connect` 결과 연결, `#beans` 원두.
+
+## 글꼴
+
+`src/fonts/brew-sans.woff2`는 [Pretendard](https://github.com/orioncactus/pretendard) 1.3.9(OFL-1.1)에서 이 페이지에 쓰는 글자만 남긴 것이다. 새 글자를 쓰면 빌드가 멈추고 빠진 글자를 알려 준다. `pip install fonttools brotli` 후 npm `pretendard`의 `PretendardVariable.woff2`로 다시 만든다.
+
+`python3 src/fonts/subset.py <PretendardVariable.woff2>`
+
 ## 배포
 
 커밋한 뒤 `./publish.sh`를 실행하면 `dist/`가 `gh-pages` 브랜치로 올라가고 https://daily-jh.github.io/brew-recipes/ 에 반영된다.
@@ -22,4 +33,4 @@
 
 ## 브라우저 저장소
 
-`brew-links`(예전 값, 읽기만 함), `brew-links-v2`(링크와 검증 상태), `brew-extracted`(머신 추출 확인).
+`brew-links`(예전 값, 읽기만 함), `brew-links-v2`(링크와 검증 상태), `brew-extracted`(머신 추출 확인), `brew-last`(마지막으로 고른 레시피).
