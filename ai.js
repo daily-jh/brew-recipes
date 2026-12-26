@@ -16,14 +16,15 @@
     return Math.max(min, Math.min(max, v));
   }
 
-  function slugify(name) {
+  // 값이 다르면 이름이 같아도 다른 주소가 되어 먼저 저장한 레시피를 덮어쓰지 않는다.
+  function slugify(name, values = '') {
     const base = String(name || 'ai-recipe')
       .toLowerCase()
       .replace(/[^a-z0-9가-힣]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 28);
     let hash = 0;
-    for (const ch of String(name || '')) hash = ((hash << 5) - hash + ch.charCodeAt(0)) | 0;
+    for (const ch of `${name || ''}${values}`) hash = ((hash << 5) - hash + ch.charCodeAt(0)) | 0;
     return `ai-${base || 'brew'}-${Math.abs(hash).toString(36).slice(0, 5)}`;
   }
 
@@ -70,6 +71,7 @@
         },
       }, null, 2),
       '```',
+      '머신 한계: 온도 40~95°C(실온은 0), 유속 3.0~3.5ml/s, 분쇄도 1~80, RPM 60~120(10 단위), 푸어 2개 이상, 원두량은 정수 g. 푸어 물량의 합이 총 추출수예요.',
       '규칙: pattern은 1(중앙), 2(원형), 3(나선), 진동은 1(켬)/2(끔), 마지막 푸어의 pausing은 0으로 맞추세요.',
     ].join('\n');
   }
@@ -104,8 +106,8 @@
   function normalizePour(p, idx) {
     const volume = Math.round(clamp(p.volume ?? p.water, 5, 500, 50));
     const rawTemp = p.temperature ?? p.temp;
-    const temperature = Number(rawTemp) === 0 ? 0 : Math.round(clamp(rawTemp, 40, 99, 93));
-    const flowRate = Math.round(clamp(p.flowRate ?? p.flow, 1.0, 4.5, 3.5) * 10) / 10;
+    const temperature = Number(rawTemp) === 0 ? 0 : Math.round(clamp(rawTemp, 40, 95, 93));
+    const flowRate = Math.round(clamp(p.flowRate ?? p.flow, 3.0, 3.5, 3.5) * 10) / 10;
     const patKey = typeof p.pattern === 'string' ? p.pattern.toLowerCase().trim() : p.pattern;
     const pattern = PATTERN_MAP[patKey] || 3;
     const pausing = Math.round(clamp(p.pausing ?? p.wait, 0, 180, 0));
@@ -140,7 +142,11 @@
       throw new Error('푸어 단계(pourList 또는 steps)가 없는 레시피예요.');
     }
 
-    const pourList = rawPours.map((p, i) => normalizePour(p, i));
+    const pourList = rawPours.map((p, i) => normalizePour(p || {}, i));
+    // 머신 범위로 옮긴 값은 알려 준다.
+    const moved = rawPours.flatMap((p, i) => [['temperature', p?.temperature ?? p?.temp, '온도', '°C'], ['flowRate', p?.flowRate ?? p?.flow, '유속', 'ml/s']]
+      .filter(([key, raw]) => Number.isFinite(Number(raw ?? NaN)) && Math.abs(Number(raw) - pourList[i][key]) >= 0.5 / (key === 'flowRate' ? 10 : 1) + 1e-9)
+      .map(([key, raw, label, unit]) => `${i + 1}차 ${label} ${Number(raw)} → ${pourList[i][key]}${unit}`));
     const water = pourList.reduce((sum, p) => sum + p.volume, 0);
     const dose = Math.round(clamp(cfg.dose ?? obj.dose, 5, 30, 15) * 10) / 10;
     const grinderSize = Math.round(clamp(cfg.grinderSize ?? cfg.grind_size ?? obj.grinderSize, 1, 80, 60));
@@ -157,9 +163,10 @@
     const notes = Array.isArray(obj.notes)
       ? obj.notes.map(n => String(n).trim()).filter(Boolean).slice(0, 5)
       : (obj.note ? [String(obj.note).trim()] : []);
+    if (moved.length) notes.unshift(`머신 범위에 맞춰 바꿨어요: ${moved.join(', ')}`);
 
     const source = opts.source || obj.source || 'ai';
-    const slug = opts.slug || obj.slug || slugify(title);
+    const slug = slugify(title, JSON.stringify([dose, grinderSize, rpm, ice, bypassVol, pourList]));
     const tag = String(opts.tag || obj.tag || (source === 'cloud' ? '내 xBloom' : source === 'shared' ? '공유 레시피' : 'AI 생성')).slice(0, 24);
     const shareUrl = opts.shareUrl || obj.shareUrl || '';
 
@@ -193,7 +200,7 @@
   // 맛 피드백 기반 즉시 미세조정 (Barista Dial-in)
   const TASTES = [
     { key: 'sour', label: '너무 시다 · 과소추출', summary: '분쇄도 -3, 온도 +2°C, 블룸 +5초' },
-    { key: 'bitter', label: '쓰고 떫다 · 과다추출', summary: '분쇄도 +3, 온도 -2°C, 유속 완화' },
+    { key: 'bitter', label: '쓰고 떫다 · 과다추출', summary: '분쇄도 +3, 온도 -2°C, 유속 -0.3' },
     { key: 'weak', label: '연하고 밍밍하다', summary: '원두 +1g, 분쇄도 -2' },
     { key: 'strong', label: '진하고 무겁다', summary: '분쇄도 +2, 마지막 푸어 +15ml' },
     { key: 'sweet', label: '단맛 · 바디 강화', summary: '하강 온도 프로필, 2차 후 진동 ON' },
@@ -209,17 +216,17 @@
 
     if (tasteKey === 'sour') {
       grinderSize = Math.max(1, grinderSize - 3);
-      for (const p of pours) if (p.temperature > 0) p.temperature = Math.min(96, p.temperature + 2);
-      pours[0].pausing = Math.min(60, pours[0].pausing + 5);
+      for (const p of pours) if (p.temperature > 0) p.temperature = Math.max(p.temperature, Math.min(95, p.temperature + 2));
+      pours[0].pausing = Math.max(pours[0].pausing, Math.min(60, pours[0].pausing + 5));
       reason = '과소추출(산미 과다)을 줄이기 위해 분쇄도를 3단계 가늘게, 추출 온도를 2°C 높이고 블룸 휴지를 5초 늘렸어요.';
       suffix = '산미 완화';
     } else if (tasteKey === 'bitter') {
       grinderSize = Math.min(80, grinderSize + 3);
       for (const p of pours) {
-        if (p.temperature > 0) p.temperature = Math.max(85, p.temperature - 2);
-        p.flowRate = Math.max(2.0, Math.round((p.flowRate - 0.3) * 10) / 10);
+        if (p.temperature > 0) p.temperature = Math.min(p.temperature, Math.max(85, p.temperature - 2));
+        p.flowRate = Math.max(3.0, Math.round((p.flowRate - 0.3) * 10) / 10);
       }
-      reason = '과다추출(쓴맛·떫음)을 낮추기 위해 분쇄도를 3단계 굵게, 온도를 2°C 낮추고 유속을 부드럽게 줄였어요.';
+      reason = '과다추출(쓴맛·떫음)을 낮추기 위해 분쇄도를 3단계 굵게, 온도를 2°C 낮추고 유속은 머신 최저인 3.0 안에서 줄였어요.';
       suffix = '쓴맛 완화';
     } else if (tasteKey === 'weak') {
       dose = Math.min(22, Math.round((dose + 1) * 10) / 10);
@@ -265,24 +272,25 @@
     const raw = String(text || '').trim();
     if (!raw) return null;
 
-    const repeat = /(매일|평일|매번|반복)/.test(raw) ? 'daily' : 'once';
+    const repeat = /평일/.test(raw) ? 'weekdays' : /(매일|매번|반복)/.test(raw) ? 'daily' : 'once';
+    const days = /모레/.test(raw) ? 2 : /내일/.test(raw) ? 1 : 0;
     let hour = null;
     let minute = 0;
 
-    const hhmm = /\b([01]?\d|2[0-3]):([0-5]\d)\b/.exec(raw);
+    const hhmm = /(?:^|\D)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/.exec(raw);
+    const meridiem = (/(오전|아침|새벽|오후|저녁|밤)\s*\d/.exec(raw) || [])[1] || '';
     if (hhmm) {
       hour = Number(hhmm[1]);
       minute = Number(hhmm[2]);
     } else {
-      const kor = /(오전|아침|새벽|오후|저녁|밤)?\s*(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분|\s*(반))?/.exec(raw);
+      const kor = /(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분|\s*(반))?/.exec(raw);
       if (kor) {
-        const meridiem = kor[1] || '';
-        hour = Number(kor[2]);
-        minute = kor[4] ? 30 : Number(kor[3] || 0);
-        if ((meridiem === '오후' || meridiem === '저녁' || meridiem === '밤') && hour < 12) hour += 12;
-        if ((meridiem === '오전' || meridiem === '아침' || meridiem === '새벽') && hour === 12) hour = 0;
+        hour = Number(kor[1]);
+        minute = kor[3] ? 30 : Number(kor[2] || 0);
       }
     }
+    if (hour === 12 && ['오전', '아침', '새벽', '밤'].includes(meridiem)) hour = 0;
+    else if (hour !== null && hour < 12 && (['오후', '저녁'].includes(meridiem) || (meridiem === '밤' && hour >= 6))) hour += 12;
     if (hour === null || hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
 
     const time = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
@@ -308,6 +316,7 @@
     return {
       time,
       repeat,
+      days,
       recipe: matched || recipes[0] || null,
       matchedExplicitly: Boolean(matched),
     };
