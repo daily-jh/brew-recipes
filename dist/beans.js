@@ -22,7 +22,7 @@
     { name: '테라로사', note: '싱글오리진과 대용량', url: 'https://www.terarosa.com/product/list/?category=12' },
     { name: '나무사이로', note: '산지별 싱글오리진과 블렌드', url: 'https://namusairo.com/category/coffee/91/' }
   ];
-  window.BrewShops = [...NAVER.map(s => ({ ...s, kind: '네이버 스토어' })), ...SHOPS.map(s => ({ ...s, kind: '공식몰' }))]; // 첫 화면의 검색과 원두 칸이 함께 쓴다
+  window.BrewShops = [...NAVER.map(s => ({ ...s, kind: '네이버 스토어' })), ...SHOPS.map(s => ({ ...s, kind: '공식몰' }))];
   const naver = q => 'https://search.naver.com/search.naver?query=' + encodeURIComponent(q);
 
   const el = (tag, cls, text) => {
@@ -40,36 +40,85 @@
     return a;
   };
 
-  const row = (name, note, ...links) => {
-    const info = el('div', 'bs-info');
-    info.append(el('strong', '', name));
-    if (note) info.append(el('p', '', note));
-    const box = el('div', 'bs-links');
-    box.append(...links);
-    const li = el('li');
-    li.append(info, box);
-    return li;
-  };
-  const group = (title, rows) => {
-    const list = el('ul');
-    list.append(...rows);
-    return [el('h3', '', title), list];
-  };
-
   function render() {
     const root = document.getElementById('bean-shops');
     if (!root || root.childElementCount) return;
     const direct = new Set(NAVER.map(s => s.name));
-    root.append(el('h2', '', '원두 구매'),
-      el('p', '', '구매와 결제는 각 판매처에서 진행됩니다.'),
-      ...group('네이버 스토어', NAVER.map(s =>
-        row(s.name, '', link('원두 보기', s.url, s.name + ' 네이버 스토어 원두 보기', 'bs-main')))),
-      ...group('공식몰', SHOPS.map(s => {
-        const links = [link('원두 보기', s.url, s.name + ' 공식몰 원두 보기', 'bs-main')];
-        if (!direct.has(s.name)) links.push(link('네이버 검색', naver(s.name + ' 원두 스마트스토어'), s.name + ' 원두 네이버 검색'));
-        return row(s.name, s.note, ...links);
-      })),
-      link('네이버에서 다른 원두 찾기', naver('스페셜티 원두 스마트스토어'), '네이버에서 다른 원두 찾기'));
+    let activeKind = 'all';
+    let query = '';
+
+    const head = el('div', 'bs-head');
+    const titleWrap = el('div');
+    titleWrap.append(el('h2', '', '원두 구매'), el('p', '', '구매와 결제는 각 판매처에서 진행됩니다.'));
+
+    const controls = el('div', 'bs-controls');
+    const seg = el('div', 'seg');
+    seg.setAttribute('role', 'tablist');
+    seg.setAttribute('aria-label', '판매처 분류');
+    const tabs = [
+      ['all', `전체 ${window.BrewShops.length}`],
+      ['네이버 스토어', `네이버 스토어 ${NAVER.length}`],
+      ['공식몰', `공식몰 ${SHOPS.length}`],
+    ];
+    const buttons = tabs.map(([key, label]) => {
+      const b = el('button', 'seg-btn', label);
+      b.type = 'button';
+      b.dataset.kind = key;
+      b.setAttribute('aria-pressed', String(key === activeKind));
+      b.onclick = () => {
+        activeKind = key;
+        for (const x of buttons) x.setAttribute('aria-pressed', String(x.dataset.kind === activeKind));
+        drawList();
+      };
+      return b;
+    });
+    seg.append(...buttons);
+
+    const filterInput = el('input', 'bs-filter');
+    filterInput.type = 'search';
+    filterInput.placeholder = '로스터리 이름 검색';
+    filterInput.setAttribute('aria-label', '로스터리 이름 검색');
+    filterInput.oninput = () => {
+      query = filterInput.value.trim().toLowerCase();
+      drawList();
+    };
+    controls.append(seg, filterInput);
+    head.append(titleWrap, controls);
+
+    const grid = el('ul', 'bs-grid');
+    const empty = el('p', 'small soft bs-empty');
+    empty.hidden = true;
+
+    function makeCard(item) {
+      const li = el('li', 'bs-card');
+      const top = el('div', 'bs-info');
+      top.append(el('span', 'bs-kind', item.kind), el('strong', '', item.name));
+      if (item.note) top.append(el('p', '', item.note));
+      const box = el('div', 'bs-links');
+      box.append(link('원두 보기', item.url, `${item.name} ${item.kind} 원두 보기`, 'bs-main'));
+      if (item.kind === '공식몰' && !direct.has(item.name)) {
+        box.append(link('네이버 검색', naver(item.name + ' 원두 스마트스토어'), item.name + ' 원두 네이버 검색'));
+      }
+      li.append(top, box);
+      return li;
+    }
+
+    function drawList() {
+      const items = window.BrewShops.filter(s => {
+        const matchKind = activeKind === 'all' || s.kind === activeKind;
+        const matchText = !query || `${s.name} ${s.note || ''} ${s.kind}`.toLowerCase().includes(query);
+        return matchKind && matchText;
+      });
+      grid.replaceChildren(...items.map(makeCard));
+      empty.hidden = items.length > 0;
+      if (!items.length) empty.textContent = `‘${filterInput.value.trim()}’에 맞는 로스터리가 없어요.`;
+    }
+
+    const foot = el('div', 'bs-foot');
+    foot.append(link('네이버에서 다른 스페셜티 원두 찾기', naver('스페셜티 원두 스마트스토어'), '네이버에서 다른 원두 찾기'));
+
+    root.append(head, grid, empty, foot);
+    drawList();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', render);
   else render();
