@@ -8,9 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 
 concurrency:
   group: pages
@@ -42,20 +40,17 @@ jobs:
       - name: Build static site
         run: python3 build.py
 
-      - name: Upload Pages artifact
+      - name: Publish dist/ to gh-pages branch
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
-
-  deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: test-and-build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin gh-pages
+          tree=$(git rev-parse HEAD:dist)
+          parent_tree=$(git rev-parse FETCH_HEAD^{tree})
+          if [ "$tree" != "$parent_tree" ]; then
+            commit=$(git commit-tree "$tree" -p FETCH_HEAD -m "dist 자동 배포 ($(git rev-parse --short HEAD))")
+            git push origin "$commit:refs/heads/gh-pages"
+          else
+            echo "dist/ 변경 사항 없음 — gh-pages 최신 상태 유지"
+          fi
