@@ -33,7 +33,11 @@
   const isCustom = r => Boolean(r && r.source);
 
   let last = read(LAST);
-  let skin = ['studio', 'forest', 'oled'].includes(read(SKIN_KEY)) ? read(SKIN_KEY) : 'studio';
+  const SKINS = ['coffee', 'studio', 'forest', 'oled'];
+  let skin = SKINS.includes(read(SKIN_KEY)) ? read(SKIN_KEY) : 'coffee';
+  // 레시피마다 커피 색 하나. 원장의 tone 이 없으면(가져온 레시피) 이름으로 고른다.
+  const TONES = ['roast', 'cold', 'cherry', 'caramel', 'leaf', 'berry'];
+  const toneOf = r => TONES.includes(r && r.tone) ? r.tone : TONES[[...String(r && r.slug || '')].reduce((n, c) => n + c.charCodeAt(0), 0) % TONES.length];
   let pins = Array.isArray(read(PINS_KEY)) && read(PINS_KEY).length === 3 ? read(PINS_KEY) : coreRecipes.slice(0, 3).map(r => r.slug);
   let bleLog = Array.isArray(read(LOG_KEY)) ? read(LOG_KEY) : [];
   let report = null;
@@ -46,6 +50,7 @@
   let schedTime = '07:00';
   let schedRepeat = 'once';
   let schedDays = 0;
+  let schedGoal = 'start'; // 'finish'면 고른 시각에 커피가 다 내려져 있도록 거꾸로 센다
   let hotTemp = 92;
   let hotVol = 150;
   let nightMode = false;
@@ -85,14 +90,12 @@
   }
 
   function applySkin(nextSkin) {
-    skin = ['studio', 'forest', 'oled'].includes(nextSkin) ? nextSkin : 'studio';
+    skin = SKINS.includes(nextSkin) ? nextSkin : 'coffee';
     document.documentElement.dataset.skin = skin;
     write(SKIN_KEY, skin);
     for (const btn of document.querySelectorAll('[data-set-skin]')) {
       btn.setAttribute('aria-pressed', String(btn.dataset.setSkin === skin));
     }
-    const heroImg = document.getElementById('hero-visual');
-    if (heroImg) heroImg.src = skin === 'oled' ? 'img/oled-kiosk.jpg' : 'img/studio-hero.jpg';
   }
   applySkin(skin);
 
@@ -186,10 +189,10 @@
     { name: '예약 추출', href: '#schedule', words: '시간 알람 아침 아이폰 bluefy 단축어 스케줄 자연어', icon: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.8 1.8M5 4l3-2M19 4l-3-2"/>' },
     { name: '거치 모드', href: '#kiosk', words: '키오스크 대시보드 저울 온수 비상 정지 시계 태블릿', icon: '<rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M8 21h8M12 18v3"/>' },
     { name: '계정 · 공유', href: '#account', words: '로그인 등록 공유 링크 가져오기 xbloom 클라우드', icon: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1-4 4-5.5 7.5-5.5s6.5 1.5 7.5 5.5"/>' },
-    { name: '원두 구매', href: '#beans', words: '로스터리 판매처 네이버 스토어 쇼핑', icon: '<path d="M5 8h14l-1 12H6zM9 8V6.5a3 3 0 0 1 6 0V8"/>' },
+    { name: '추출 기록', href: '#journal', words: '맛 평가 분쇄도 지도 물줄기 일지', icon: '<path d="M6 3.5h12v17H6zM9 8h6M9 12h6M9 16h3"/>' },
+    { name: '원두', href: '#beans', words: '구매 주문 재고 남은 양 로스터리 판매처 네이버 스토어 쇼핑', icon: '<path d="M5 8h14l-1 12H6zM9 8V6.5a3 3 0 0 1 6 0V8"/>' },
     { name: '결과 연결', href: '#connect', words: 'colab 코랩 공유 링크 붙여 넣기 json zip 내려받기', icon: '<path d="M8 5H6v15h12V5h-2M9 3.5h6v3H9zM9 13l2 2 4-4"/>' },
   ];
-  const shortcuts = destinations.slice(0, 4);
   const out = href => /^https?:/.test(href) ? ' target="_blank" rel="noopener"' : '';
   const naver = q => `https://search.naver.com/search.naver?query=${encodeURIComponent(q)}`;
 
@@ -200,7 +203,7 @@
       words: [r.tag, r.config.theName, `원두 ${r.config.dose}g`, `물 ${r.water}ml`, `분쇄도 ${r.config.grinderSize}`, `rpm ${r.config.rpm}`, r.ice ? `얼음 ${r.ice}g 아이스` : '핫 뜨거운', ...r.config.pourList.map(p => `${p.temperature}도 ${p.temperature}°c`)].join(' '),
     })),
     ...destinations.map(s => ({ ...s, note: '', kind: '바로가기', internal: s.href.startsWith('#') })),
-    ...(window.BrewShops || []).map(s => ({ name: s.name, note: s.note || '', href: s.url, kind: s.kind, internal: false, words: `원두 구매 로스터리 ${s.url.split('/')[3] || ''}` })),
+    ...(window.BrewShops || []).map(s => ({ name: s.name, note: s.note || '', href: s.naver || s.site, kind: s.naver ? '네이버 스토어' : '공식몰', internal: false, words: '원두 구매 로스터리' })),
   ].map(i => ({ ...i, text: plain(`${i.name} ${i.note} ${i.words} ${i.kind}`) }));
 
   function search(q) {
@@ -229,146 +232,102 @@
     if (bleState.schedule) {
       return `<a href="#schedule" class="chip water"><span class="dot"></span>예약 ${esc(bleState.schedule.time)}</a>`;
     }
-    return `<button type="button" class="chip" data-ble-connect><span class="dot"></span>머신 미연결 · BLE 연결</button>`;
+    return `<button type="button" class="chip" data-ble-connect><span class="dot"></span>머신 연결</button>`;
   }
 
   function skinSwitcher(extraClass = '') {
     return `<div class="seg ${extraClass}" role="group" aria-label="디자인 스킨" data-skin-group>
+      <button type="button" class="seg-btn" data-set-skin="coffee" aria-pressed="${skin === 'coffee'}">커피</button>
       <button type="button" class="seg-btn" data-set-skin="studio" aria-pressed="${skin === 'studio'}">스튜디오</button>
       <button type="button" class="seg-btn" data-set-skin="forest" aria-pressed="${skin === 'forest'}">포레스트</button>
       <button type="button" class="seg-btn" data-set-skin="oled" aria-pressed="${skin === 'oled'}">OLED</button>
     </div>`;
   }
 
+  const cardTitle = x => `<strong>${esc(x.title)}</strong><small>${x.config.dose}g, ${x.water}ml${x.ice ? `, 얼음 ${x.ice}g` : ''}</small>`;
+
   function list() {
     const recipes = allRecipes();
-    const r = findRecipe(last) || recipes[0];
+    const r = screens.tuned(findRecipe(last) || recipes[0]);
     const cmp = compareSlug && compareSlug !== r.slug ? findRecipe(compareSlug) : null;
-    const count = coreRecipes.filter(linked).length;
-    const shops = window.BrewShops || [];
-    const maxTime = Math.max(...recipes.map(total));
-    const maxWater = Math.max(...recipes.map(x => x.water));
     const words = homeQuery.toLowerCase().split(/\s+/).filter(Boolean);
-    const filteredRecipes = recipes.filter(x => {
+    const shelf = recipes.filter(x => {
       if (listFilter === 'core' && isCustom(x)) return false;
       if (listFilter === 'custom' && !isCustom(x)) return false;
-      if (!words.length) return true;
       return words.every(w => plain(`${x.title} ${x.tag} ${x.config.theName} ${x.config.dose}g ${x.water}ml ${x.config.grinderSize}`).includes(w));
     });
-    const heroImg = skin === 'oled' ? 'img/oled-kiosk.jpg' : 'img/studio-hero.jpg';
     const sched = bleState.schedule;
-    const st = bleState.telemetry;
+    const todos = [
+      ...(screens.running() ? ['<li><a href="#live"><strong>지금 커피를 내리고 있어요</strong><small>컵이 차는 모습 보기</small></a></li>'] : []),
+      ...(sched ? [`<li><a href="#schedule"><strong>${esc(whenText(sched.targetTs))}에 ${esc(sched.title)}</strong><small>${sched.ready ? '준비를 마친 예약이에요' : '물, 필터, 원두를 채우고 준비 확인을 눌러 주세요'}</small></a></li>`] : []),
+      ...screens.todos(),
+    ];
 
-    return `<div class="in portal">
-      <header class="top-bar">
-        <div class="top-bar-left"><h1 tabindex="-1">지훈의 브루 레시피</h1></div>
-        <div class="top-bar-right">
-          <span id="ble-status-chip">${bleBadgeHtml()}</span>
-          ${skinSwitcher('mobile-skin')}
-          <a class="hq-link" href="https://daily-jh.github.io/jh-hq/" target="_blank" rel="noopener">비서실 ↗</a>
+    return `<section class="today" data-tone="${toneOf(r)}" aria-label="고른 레시피"><div class="in">
+        <header class="top-bar"><h1 tabindex="-1">지훈의 브루 레시피</h1>
+          <div class="top-bar-right"><span id="ble-status-chip">${bleBadgeHtml()}</span><a class="hq-link" href="https://daily-jh.github.io/jh-hq/" target="_blank" rel="noopener">비서실</a></div></header>
+        <div class="today-main">
+          <a class="today-cup" href="#${r.slug}" aria-label="${esc(r.title)} 자세히 보기">${BrewLive.server(r, { labels: true })}</a>
+          <div class="today-text">
+            ${screens.beanLine()}
+            <h2>${esc(r.title)}</h2>
+            <p>원두 ${r.config.dose}g에 물 ${r.water}ml${r.ice ? `, 얼음 ${r.ice}g` : ''}. 분쇄도 ${r.config.grinderSize}, ${clock(total(r))}</p>
+            ${screens.tunedNote(r)}
+          </div>
+          <div class="today-act"><button type="button" class="btn main" data-ble-brew="${r.slug}">지금 추출</button><a class="btn subtle" href="#schedule?recipe=${r.slug}">예약</a><a class="btn subtle" href="#${r.slug}">자세히</a></div>
         </div>
-      </header>
-
-      <section class="search-wrap" aria-label="검색 및 빠른 실행">
+      </div></section>
+      <div class="in portal">
+      ${todos.length ? `<section class="todos" aria-label="오늘 챙길 것"><ul>${todos.join('')}</ul></section>` : ''}
+      <section class="stream"><div class="title"><h2>물줄기</h2></div>${curve(r, cmp)}${compareControl(r)}</section>
+      <section class="shelf">
+        <div class="title"><h2>레시피 선반</h2><a class="see" href="#ai?tab=import">가져오기</a></div>
         <form id="search" role="search">
-          <input id="q" type="search" enterkeyhint="search" autocomplete="off" value="${esc(homeQuery)}" aria-label="레시피, 원두, 분쇄도, 로스터리 검색" placeholder="레시피, 원두, 분쇄도, 로스터리 검색">
+          <input id="q" type="search" enterkeyhint="search" autocomplete="off" value="${esc(homeQuery)}" aria-label="레시피, 분쇄도, 로스터리 검색" placeholder="레시피, 분쇄도, 로스터리 검색">
           <button type="button" id="q-clear" aria-label="검색어 지우기" ${homeQuery ? '' : 'hidden'}>×</button>
           <button type="submit" aria-label="검색">${icon('<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>')}</button>
           <div id="found" hidden></div>
         </form>
-        <nav class="quick" aria-label="바로가기">${shortcuts.map(s => `<a href="${s.href}"${out(s.href)}><i>${icon(s.icon)}</i>${s.name}</a>`).join('')}</nav>
+        ${customRecipes.length ? `<div class="seg" role="group" aria-label="레시피 분류">${[['all', '전체'], ['core', '기본'], ['custom', '가져온 것']].map(([k, t]) => `<button type="button" class="seg-btn" data-list-filter="${k}" aria-pressed="${listFilter === k}">${t}</button>`).join('')}</div>` : ''}
+        ${shelf.length
+          ? `<ul class="cups">${shelf.map(x => `<li><button type="button" class="cup" data-pick="${x.slug}" data-tone="${toneOf(x)}" aria-pressed="${x.slug === r.slug}">${BrewLive.server(x)}${cardTitle(x)}${!isCustom(x) && ['recheck', 'problem'].includes(state(x)) ? `<small class="warn">${STATE[state(x)]}</small>` : ''}</button></li>`).join('')}</ul>`
+          : `<p class="small soft" style="padding:18px 0">${listFilter === 'custom' && !homeQuery ? '아직 가져온 레시피가 없어요.' : `‘${esc(homeQuery)}’에 맞는 레시피가 없어요.`} <button type="button" class="link" id="reset-filter">전체 레시피 보기</button></p>`}
       </section>
-
-      <section class="kpi-strip" aria-label="브루잉 상태 요약">
-        <a class="kpi-card" href="#ai">
-          <span class="kpi-label">레시피 라이브러리</span>
-          <strong class="kpi-value">${recipes.length}종</strong>
-          <span class="kpi-sub">${customRecipes.length ? `기본 ${coreRecipes.length} + 내 계정·AI ${customRecipes.length}` : '공유 링크 · AI로 추가 →'}</span>
-        </a>
-        <a class="kpi-card" href="#account">
-          <span class="kpi-label">내 xBloom 연동</span>
-          <strong class="kpi-value">${count} / ${coreRecipes.length}종</strong>
-          <span class="kpi-sub">${BrewAccount.getSession() ? '로그인 유지 중 · 계정 동기화' : '계정 동기화 · 공유 가져오기'}</span>
-        </a>
-        <a class="kpi-card" href="#schedule">
-          <span class="kpi-label">다음 예약 추출</span>
-          <strong class="kpi-value">${sched ? esc(sched.time) : '미설정'}</strong>
-          <span class="kpi-sub">${sched ? esc(sched.title) : '아이폰 Bluefy · 자연어 예약'}</span>
-        </a>
-        <a class="kpi-card" href="#kiosk">
-          <span class="kpi-label">머신 BLE 상태</span>
-          <strong class="kpi-value">${bleState.connected ? esc(st ? st.stateLabel : '연결됨') : '대기 중'}</strong>
-          <span class="kpi-sub">${bleState.connected && st && st.weightGrams !== null ? `저울 ${st.weightGrams.toFixed(1)}g` : '거치 대시보드 · 온수 · 저울'}</span>
-        </a>
-      </section>
-
-      <section class="hero-card" aria-label="선택한 레시피 대시보드">
-        <div class="hero-main">
-          <div class="hero-head">
-            <div><h2>${esc(r.title)}</h2><span class="hero-tag">${esc(r.tag)}</span></div>
-            ${more('#' + r.slug, '자세히')}
-          </div>
-          ${facts(r)}
-          ${compareControl(r)}
-          ${curve(r, cmp)}
-          <div class="btn-row">
-            <button type="button" class="btn main" data-ble-brew="${r.slug}">BLE 바로 추출</button>
-            <a class="btn subtle" href="#schedule?recipe=${r.slug}">예약 추출</a>
-            <a class="btn subtle" href="#ai?dial=${r.slug}">AI 맛 조정</a>
-            ${!isCustom(r) ? (linked(r) ? openLink(r, 'subtle') : `<a class="btn subtle" href="#account-${r.slug}">계정 등록</a>`) : ''}
-          </div>
-        </div>
-        <div class="hero-media">
-          <img id="hero-visual" src="${heroImg}" alt="xBloom Studio 푸어오버 브루어 스튜디오 이미지" width="960" height="720">
-          <div class="hero-caption">
-            <div>
-              <strong>${bleState.connected ? esc(bleState.deviceName || 'xBloom Studio') : 'xBloom Studio · 아이폰 BLE'}</strong>
-              <small id="hero-sched-text">${sched ? `${esc(sched.time)} · ${esc(sched.title)} 예약 대기 중` : 'Bluefy 거치 모드에서 PC 없이 예약 추출'}</small>
-            </div>
-            <a class="chip" href="#kiosk">거치 화면 →</a>
-          </div>
-        </div>
-      </section>
-
-      <section class="block all">
-        <div class="title">
-          <h2>레시피 ${filteredRecipes.length}종</h2>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <div class="seg" role="tablist" aria-label="레시피 분류">
-              <button type="button" class="seg-btn" data-list-filter="all" aria-pressed="${listFilter === 'all'}">전체 ${recipes.length}</button>
-              <button type="button" class="seg-btn" data-list-filter="core" aria-pressed="${listFilter === 'core'}">기본 ${coreRecipes.length}</button>
-              <button type="button" class="seg-btn" data-list-filter="custom" aria-pressed="${listFilter === 'custom'}">내 계정·AI ${customRecipes.length}</button>
-            </div>
-            <a class="see" href="#ai?tab=import">+ 가져오기</a>
-          </div>
-        </div>
-        ${filteredRecipes.length
-          ? `<ul>${filteredRecipes.map(x => `<li><button type="button" class="recipe" data-pick="${x.slug}" aria-pressed="${x === r}"><span><strong>${esc(x.title)}${isCustom(x) ? ` <span class="badge ${esc(x.source)}">${x.source === 'ai' ? 'AI' : x.source === 'shared' ? '공유' : '클라우드'}</span>` : ''}</strong>
-            <span class="meta"><span>${x.config.dose}g</span><span>${x.water}ml</span><span>분쇄 ${x.config.grinderSize}</span>${!isCustom(x) ? `<span class="state ${state(x)}">${linked(x) ? '연결됨' : STATE[state(x)]}</span>` : ''}</span></span>${flow(x, maxTime, maxWater)}</button></li>`).join('')}</ul>`
-          : `<p class="small soft" style="padding:18px 0">${listFilter === 'custom' && !homeQuery ? '아직 가져온 계정·AI 레시피가 없어요. <a href="#ai?tab=import">공유 링크나 AI 결과 바로 가져오기</a>' : `‘${esc(homeQuery)}’에 맞는 레시피가 없어요. <button type="button" class="link" id="reset-filter">전체 레시피 보기</button>`}</p>`}
-      </section>
-
-      <section class="block mine">
-        <div class="title"><h2>내 xBloom 계정</h2>${more('#account', '관리 · 가져오기')}</div>
-        <p style="margin-top:6px"><b>${count}</b> / ${coreRecipes.length}종 앱에서 바로 열기</p>
-        <div class="meter" aria-hidden="true">${coreRecipes.map((_, i) => `<i class="${i < count ? 'on' : ''}"></i>`).join('')}</div>
-        <div class="btn-row" style="margin-top:12px">
-          <a class="btn subtle" href="#account">계정·공유 가져오기</a>
-          <a class="btn subtle" href="#ai">AI 레시피 만들기</a>
-        </div>
-      </section>
-
-      <div class="block order">${pours(r)}</div>
-
-      ${shops.length ? `<section class="block shops"><div class="title"><h2>원두 구매</h2>${more('#beans', '모두 보기')}</div>
-        <ul>${shops.slice(0, 9).map(s => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a></li>`).join('')}</ul></section>` : ''}
+      <div class="side">${screens.recent()}<div class="block order">${pours(r)}</div></div>
     </div>`;
   }
 
   const sheet = document.getElementById('recipe-sheet');
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // 닫을 때도 올라올 때와 같은 길로 내려간다. 뒤로 가기·Esc·바깥 누르기·손잡이 끌기 모두 여기로 모인다.
+  function closeSheet(viaBack = false) {
+    if (!sheet.open || sheet.dataset.phase === 'closing') return;
+    if (!viaBack && history.state && history.state.sheet) { history.back(); return; }
+    if (calm()) { sheet.close(); return; }
+    sheet.dataset.phase = 'closing';
+    let done = false;
+    const finish = () => { if (done) return; done = true; sheet.close(); delete sheet.dataset.phase; sheet.style.transform = ''; };
+    sheet.addEventListener('animationend', finish, { once: true });
+    setTimeout(finish, 320); // 움직임이 돌지 않는 브라우저에서도 닫히게
+  }
+  function openSheet() {
+    delete sheet.dataset.phase; sheet.style.transform = '';
+    sheet.showModal();
+    if (!(history.state && history.state.sheet)) history.pushState({ sheet: true }, '');
+  }
   sheet.addEventListener('click', event => {
-    if (event.target.closest('[data-dismiss], a') || event.target === sheet) sheet.close();
+    if (event.target.closest('[data-dismiss]') || event.target === sheet) { event.preventDefault(); closeSheet(); }
+    else if (event.target.closest('a')) { if (history.state && history.state.sheet) history.replaceState(null, ''); sheet.close(); }
   });
+  sheet.addEventListener('cancel', event => { event.preventDefault(); closeSheet(); });
+  addEventListener('popstate', () => { if (sheet.open) closeSheet(true); });
+  {
+    let startY = null, dy = 0;
+    sheet.addEventListener('pointerdown', e => { if (e.target.closest('.grabber') || (sheet.scrollTop === 0 && e.target.closest('.sheet-head'))) { startY = e.clientY; dy = 0; sheet.setPointerCapture(e.pointerId); } });
+    sheet.addEventListener('pointermove', e => { if (startY === null) return; dy = Math.max(0, e.clientY - startY); sheet.style.transform = `translateY(${dy}px)`; });
+    const end = () => { if (startY === null) return; startY = null; if (dy > 90) closeSheet(); else sheet.style.transform = ''; };
+    sheet.addEventListener('pointerup', end); sheet.addEventListener('pointercancel', end);
+  }
   let noticeTimer;
   function notify(message) {
     const notice = document.getElementById('notice');
@@ -382,14 +341,15 @@
     const btn = view.querySelector(`[data-pick="${slug}"]`);
     if (btn) btn.focus({ preventScroll: true });
     if (matchMedia('(max-width:859px)').matches) {
-      const recipe = findRecipe(slug);
+      const recipe = screens.tuned(findRecipe(slug));
       if (!recipe) return;
-      sheet.querySelector('.sheet-body').innerHTML = `<h2 id="sheet-title">${esc(recipe.title)}</h2><p class="soft">${esc(recipe.tag)}</p>${facts(recipe)}${curve(recipe)}
-        <div class="btn-row"><button type="button" class="btn main" data-ble-brew="${slug}">BLE 바로 추출</button><a class="btn subtle" href="#schedule?recipe=${slug}">예약 추출</a></div>
+      sheet.dataset.tone = toneOf(recipe);
+      sheet.querySelector('.sheet-body').innerHTML = `<div class="sheet-head"><h2 id="sheet-title"><i class="dot" aria-hidden="true"></i>${esc(recipe.title)}</h2><p class="soft">${esc(recipe.tag)}</p></div>${facts(recipe)}${screens.tunedNote(recipe)}${curve(recipe)}
+        <div class="btn-row"><button type="button" class="btn main" data-ble-brew="${slug}">지금 추출</button><a class="btn subtle" href="#schedule?recipe=${slug}">예약</a></div>
         ${next(recipe)}${more('#' + slug, '레시피 자세히 보기')}`;
-      sheet.showModal();
+      openSheet();
     } else {
-      const hero = view.querySelector('.hero-card');
+      const hero = view.querySelector('.today');
       if (hero) hero.scrollIntoView({ block: 'nearest' });
     }
   }
@@ -420,19 +380,20 @@
   }
 
   function detail(baseRecipe) {
-    const r = scaleRecipe(baseRecipe, detailScale);
+    const r = scaleRecipe(screens.tuned(baseRecipe), detailScale);
     const done = brewed[baseRecipe.slug] === baseRecipe.fingerprint;
     const cmp = compareSlug && compareSlug !== baseRecipe.slug ? findRecipe(compareSlug) : null;
-    return `<header class="band"><div class="in"><a class="back" href="#">레시피 대시보드</a>
-        <div class="detail"><div><h1 tabindex="-1">${esc(baseRecipe.title)}</h1><p>${esc(baseRecipe.tag)}${detailScale !== 1 ? ` · ×${detailScale} 배율 적용` : ''}</p>${facts(r)}</div>
+    return `<header class="band" data-tone="${toneOf(baseRecipe)}"><div class="in"><a class="back" href="#">레시피 대시보드</a>
+        <div class="detail"><div><h1 tabindex="-1">${esc(baseRecipe.title)}</h1><p>${esc(baseRecipe.tag)}${detailScale !== 1 ? ` · ×${detailScale} 배율 적용` : ''}</p>${facts(r)}${screens.tunedNote(r)}</div>
         <div>${compareControl(baseRecipe)}${curve(r, cmp)}</div></div></div></header>
       <div class="in body">
         <div class="do">
           <div class="block stack">
             <div class="btn-row">
-              <button type="button" class="btn main" data-ble-brew="${baseRecipe.slug}">BLE 바로 추출</button>
-              <a class="btn subtle" href="#schedule?recipe=${baseRecipe.slug}">예약 추출</a>
+              <button type="button" class="btn main" data-ble-brew="${baseRecipe.slug}">지금 추출</button>
+              <a class="btn subtle" href="#schedule?recipe=${baseRecipe.slug}">예약</a>
             </div>
+            <button type="button" class="btn subtle" data-demo="${baseRecipe.slug}">추출 과정 미리 보기</button>
             <a class="btn subtle" href="#ai?dial=${baseRecipe.slug}">AI 맛 피드백으로 미세조정</a>
             <div class="scaler">
               <span class="small soft">용량 스케일러</span>
@@ -463,6 +424,7 @@
   // 주소에 붙은 값은 화면을 옮길 때 한 번만 읽는다. 다시 그릴 때마다 읽으면 사용자가 고른 값이 되돌아간다.
   function readParams() {
     const { name, params } = parseRoute();
+    screens.enter({ name, params });
     if (name === 'ai') {
       if (['create', 'import', 'dialin'].includes(params.tab)) aiTab = params.tab;
       if (findRecipe(params.dial)) { aiTab = 'dialin'; dialSlug = params.dial; dialResult = AI.dialInRecipe(findRecipe(dialSlug), dialTaste); }
@@ -550,7 +512,7 @@
             ${curve(aiPreviewRecipe)}
             <div class="btn-row">
               <button type="button" class="btn main" id="ai-save-preview">대시보드에 저장</button>
-              <button type="button" class="btn subtle" id="ai-save-brew">저장 후 BLE 바로 추출</button>
+              <button type="button" class="btn subtle" id="ai-save-brew">저장 후 바로 추출</button>
               <button type="button" class="btn subtle" id="ai-save-schedule">저장 후 예약 설정</button>
             </div>
           </section>` : ''}
@@ -580,7 +542,7 @@
               ${curve(dialResult.recipe, dialBase)}
               <div class="btn-row">
                 <button type="button" class="btn main" id="dial-save-btn">조정 레시피 저장</button>
-                <button type="button" class="btn subtle" id="dial-brew-btn">저장 후 BLE 바로 추출</button>
+                <button type="button" class="btn subtle" id="dial-brew-btn">저장 후 바로 추출</button>
               </div>
             </section>` : ''}
           </div>
@@ -588,12 +550,26 @@
       </div>`;
   }
 
-  const schedTarget = () => BLE.nextScheduleTimestamp(schedTime, new Date(), { days: schedDays, weekdays: schedRepeat === 'weekdays' });
-  const schedWhen = () => { const ts = schedTarget(); return ts ? `${whenText(ts)}에 추출을 시작해요` : '시각을 골라 주세요'; };
+  const schedRecipe = () => screens.tuned(findRecipe(schedSlug) || coreRecipes[0]);
+  function schedPlan() {
+    const opts = { days: schedDays, weekdays: schedRepeat === 'weekdays' };
+    if (schedGoal !== 'finish') { const ts = BLE.nextScheduleTimestamp(schedTime, new Date(), opts); return ts && { ts }; }
+    const need = total(schedRecipe()), extra = screens.overhead();
+    // 지금부터 내려도 늦는 시각은 다음 날로 넘긴다.
+    const finish = BLE.nextScheduleTimestamp(schedTime, new Date(Date.now() + (need + extra.seconds + 100) * 1000), opts);
+    return finish && { ts: BrewJournal.startFor(finish, need, extra.seconds), finish, extra };
+  }
+  const hhmm = ts => new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  function schedWhen() {
+    const p = schedPlan();
+    if (!p) return '시각을 골라 주세요';
+    if (!p.finish) return `${whenText(p.ts)}에 추출을 시작해요`;
+    return `${whenText(p.finish)}쯤 다 내려지도록 ${hhmm(p.ts)}에 시작해요. 분쇄와 가열, 남은 물이 내려가는 시간은 ${p.extra.measured ? `지난 ${p.extra.measured}잔을 잰 값(${seconds(p.extra.seconds)})이에요` : '아직 90초로 어림했어요. 두 잔을 끝까지 기록하면 잰 값으로 바꿔요'}.`;
+  }
 
   function schedulePage(params) {
     const recipes = allRecipes();
-    const r = findRecipe(schedSlug) || recipes[0];
+    const r = schedRecipe();
     const env = BLE.detectEnvironment();
     const active = bleState.schedule;
     const baseUrl = location.origin === 'null' ? 'https://daily-jh.github.io/brew-recipes/' : `${location.origin}${location.pathname}`;
@@ -668,8 +644,12 @@
                     <label for="sched-recipe">레시피 (기본 + 가져온 레시피)</label>
                     <select id="sched-recipe">${recipes.map(x => `<option value="${x.slug}" ${x.slug === r.slug ? 'selected' : ''}>${esc(x.title)} (${x.config.dose}g / ${x.water}ml${x.ice ? ` + 얼음 ${x.ice}g` : ''})</option>`).join('')}</select>
                   </div>
+                  <div class="pick" role="group" aria-label="고른 시각의 뜻">
+                    <button type="button" data-sched-goal="start" aria-pressed="${schedGoal === 'start'}">이때 시작</button>
+                    <button type="button" data-sched-goal="finish" aria-pressed="${schedGoal === 'finish'}">이때 완성</button>
+                  </div>
                   <div class="form-row-2">
-                    <div><label for="sched-time">추출 시각</label><input class="field" id="sched-time" type="time" required value="${esc(schedTime)}"></div>
+                    <div><label for="sched-time">${schedGoal === 'finish' ? '마실 시각' : '시작할 시각'}</label><input class="field" id="sched-time" type="time" required value="${esc(schedTime)}"></div>
                     <div><label for="sched-repeat">반복</label><select id="sched-repeat"><option value="once" ${schedRepeat === 'once' ? 'selected' : ''}>한 번만 실행</option><option value="daily" ${schedRepeat === 'daily' ? 'selected' : ''}>매일 같은 시각</option><option value="weekdays" ${schedRepeat === 'weekdays' ? 'selected' : ''}>평일 같은 시각</option></select></div>
                     <div><label for="sched-days">시작 날짜</label><select id="sched-days">${['가장 빠른 시각', '내일', '모레'].map((t, i) => `<option value="${i}" ${schedDays === i ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
                   </div>
@@ -822,12 +802,6 @@
     </div>`;
   }
 
-  function beans() {
-    return `<header class="band plain"><div class="in"><div class="top-bar"><h1 tabindex="-1">원두</h1>${skinSwitcher('mobile-skin')}</div></div></header>
-      <div class="in"><section class="block ai stack" style="margin:12px 0 24px"><h2>가지고 있는 원두로 AI 레시피 만들기</h2><p class="soft">원두 정보를 입력해 Claude · ChatGPT · Gemini에서 레시피를 만들고 대시보드에 바로 가져오세요.</p>
-      <div class="btn-row"><a class="btn main" href="#ai">AI 스튜디오에서 만들기</a><a class="btn subtle" href="${AI.CLAUDE_ARTIFACT}" target="_blank" rel="noopener">Claude 아티팩트 바로 열기 ↗</a></div></section></div>`;
-  }
-
   const OUTCOME = {
     verified: '연결 완료 · 값 일치', unverified: '연결됨 · 설정 미검증', recheck: '재확인 필요 · 어느 버전의 링크인지 알 수 없어요',
     saved: '계정에 저장됨 · 공식 링크 없음', kept: '이미 검증된 링크를 유지했어요', outdated: '예전 설정의 결과라 연결하지 않았어요. 새 Colab에서 다시 확인해 주세요',
@@ -951,12 +925,13 @@
     } else if (name === 'connect') {
       view.innerHTML = connect();
     } else if (name === 'beans') {
-      view.innerHTML = beans();
+      view.innerHTML = screens.pages.beans();
+    } else if (name === 'live' || name === 'journal') {
+      view.innerHTML = screens.pages[name]();
     } else {
       view.innerHTML = list();
     }
 
-    document.getElementById('bean-shops').hidden = name !== 'beans';
     const tab = linking || name === 'connect' ? 'connect'
       : name === 'beans' ? 'beans'
       : name === 'ai' ? 'ai'
@@ -970,10 +945,13 @@
       : name === 'ai' ? 'AI 스튜디오 · 지훈의 브루 레시피'
       : name === 'schedule' ? '예약 추출 · 지훈의 브루 레시피'
       : name === 'kiosk' ? '거치 대시보드 · 지훈의 브루 레시피'
+      : name === 'live' ? '추출 중 · 지훈의 브루 레시피'
+      : name === 'journal' ? '추출 기록 · 지훈의 브루 레시피'
       : name === 'beans' ? '원두 · 지훈의 브루 레시피'
       : linking ? '내 xBloom 계정 · 지훈의 브루 레시피'
       : name === 'connect' ? '결과 연결 · 지훈의 브루 레시피'
       : '지훈의 브루 레시피';
+    screens.after();
     renderNight();
   }
 
@@ -1009,7 +987,9 @@
   });
 
   const fail = (message, id = 'error') => { const e = document.getElementById(id); if (e) { e.textContent = message; e.scrollIntoView({ block: 'center' }); } };
-  const show = () => { readParams(); render(); scrollTo(0, 0); const h1 = view.querySelector('h1'); if (h1) h1.focus({ preventScroll: true }); };
+  const paint = () => { readParams(); render(); scrollTo(0, 0); const h1 = view.querySelector('h1'); if (h1) h1.focus({ preventScroll: true }); };
+  // 화면을 바꿀 때 앱처럼 짧게 이어 준다. 지원하지 않는 브라우저와 움직임 줄이기에서는 바로 바꾼다.
+  const show = () => document.startViewTransition && !calm() ? document.startViewTransition(paint) : paint();
   function finish(store, items) { links = store; report = items; write(KEY, links); show(); }
   function apply(text, id) {
     try { const outRes = importText(coreRecipes, links, text, nowIso()); finish(outRes.store, outRes.items); } catch (e) { fail(e.message, id); }
@@ -1049,8 +1029,9 @@
   const UNCONFIRMED = '시작 명령은 보냈지만 머신의 답이 없어요. 머신을 확인해 주세요';
 
   async function handleBleBrew(slug) {
-    const base = findRecipe(slug);
+    const base = screens.tuned(findRecipe(slug));
     if (!base) return;
+    if (screens.running()) { location.hash = '#live'; notify('이미 커피를 내리고 있어요'); return; }
     const target = parseRoute().name === slug ? scaleRecipe(base, detailScale) : base;
     try {
       if (!bleState.connected) await ble.connect();
@@ -1058,6 +1039,7 @@
       const { confirmed } = await ble.sendBrew(target.config);
       addLog('brew', `${target.title} 추출 ${confirmed ? '시작' : '명령 전송, 시작 여부 미확인'} (${target.water}ml)`);
       notify(confirmed ? `${target.title} 추출을 시작했어요` : UNCONFIRMED);
+      screens.begin(target);
     } catch (err) {
       addLog('error', `${target.title} 실패: ${err.message}`);
       notify(err.message || '추출 시작에 실패했어요');
@@ -1069,7 +1051,7 @@
     if (skinBtn) { applySkin(skinBtn.dataset.setSkin); notify(`${skinBtn.textContent} 스킨으로 바꿨어요`); return; }
     if (e.target.closest('[data-ble-connect]')) { await handleBleConnect(); return; }
     if (e.target.closest('[data-ble-stop]')) {
-      try { await ble.emergencyStop(); addLog('stop', '비상 정지 명령 전송'); notify('비상 정지 명령을 보냈어요'); }
+      try { await ble.emergencyStop(); addLog('stop', '비상 정지 명령 전송'); notify('비상 정지 명령을 보냈어요'); screens.stopped(); }
       catch (err) { addLog('error', '비상 정지 명령 전달 실패'); notify(err.message || '정지 명령을 보내지 못했어요'); }
       return;
     }
@@ -1099,12 +1081,15 @@
 
   view.addEventListener('click', async e => {
     mark(e);
+    if (await screens.click(e)) return;
     const row = e.target.closest('[data-pick]');
     if (row) { pick(row.dataset.pick); return; }
     const filterBtn = e.target.closest('[data-list-filter]');
     if (filterBtn) { listFilter = filterBtn.dataset.listFilter; render(); return; }
     const scaleBtn = e.target.closest('[data-scale]');
     if (scaleBtn) { detailScale = Number(scaleBtn.dataset.scale); render(); return; }
+    const goalBtn = e.target.closest('[data-sched-goal]');
+    if (goalBtn) { schedGoal = goalBtn.dataset.schedGoal; render(); return; }
     const modeBtn = e.target.closest('[data-sched-mode]');
     if (modeBtn) { schedMode = modeBtn.dataset.schedMode; render(); return; }
     const aiTabBtn = e.target.closest('[data-ai-tab]');
@@ -1233,6 +1218,7 @@
   });
 
   view.addEventListener('input', e => {
+    screens.input(e);
     if (e.target.id === 'q') search(e.target.value);
     if (e.target.id === 'hot-temp') {
       hotTemp = Number(e.target.value);
@@ -1251,6 +1237,7 @@
   });
 
   view.addEventListener('submit', async e => {
+    if (screens.submit(e)) return;
     if (e.target.id === 'search') {
       e.preventDefault();
       const q = document.getElementById('q').value.trim();
@@ -1272,8 +1259,9 @@
       schedRepeat = parsed.repeat;
       schedDays = parsed.days;
       schedMode = 'iphone';
+      schedGoal = /마시|마실|완성|다\s*내려/.test(text) ? 'finish' : 'start';
       const title = (findRecipe(schedSlug) || parsed.recipe).title;
-      notify(parsed.matchedExplicitly ? `${whenText(schedTarget())} · ${title} (${REPEAT[schedRepeat]})로 채웠어요` : `시각만 채웠어요. 레시피는 ${title} 그대로예요`);
+      notify(parsed.matchedExplicitly ? `${whenText(schedPlan().ts)} · ${title} (${REPEAT[schedRepeat]})로 채웠어요` : `시각만 채웠어요. 레시피는 ${title} 그대로예요`);
       render();
       return;
     }
@@ -1302,8 +1290,8 @@
       schedTime = document.getElementById('sched-time').value;
       schedRepeat = document.getElementById('sched-repeat').value;
       schedDays = Number(document.getElementById('sched-days').value);
-      const r = findRecipe(schedSlug);
-      const targetTs = schedTarget();
+      const r = schedRecipe();
+      const plan = schedPlan(), targetTs = plan && plan.ts, startTime = targetTs && hhmm(targetTs);
       if (!r || !targetTs) { notify('올바른 레시피와 시각을 선택해 주세요'); return; }
       if (targetTs - Date.now() < 35000) { notify('준비 점검을 위해 최소 1분 뒤 시각을 선택해 주세요'); return; }
       // 보낼 수 없는 레시피나 연결되지 않은 머신은 자기 전에 알려 준다.
@@ -1311,16 +1299,16 @@
         BLE.buildRecipeFrames(r.config);
         if (!bleState.connected) await ble.connect();
       } catch (err) { notify(`예약하지 않았어요. ${err.message}`); return; }
-      ble.armSchedule({ slug: r.slug, title: r.title, config: r.config, ice: r.ice || 0, time: schedTime, repeat: schedRepeat, targetTs }, {
+      ble.armSchedule({ slug: r.slug, title: r.title, config: r.config, ice: r.ice || 0, time: startTime, repeat: schedRepeat, targetTs }, {
         onEvent(type, item, info) {
           if (type === 'precheck') addLog(info.connected ? 'precheck' : 'error', info.connected ? `${item.title} T-30초 연결 점검` : `${item.title} T-30초 점검: 머신에 연결하지 못했어요`);
-          if (type === 'started') { addLog('brew', `${item.time} ${item.title} 예약 추출 ${info.confirmed ? '시작' : '명령 전송, 시작 여부 미확인'}`); notify(info.confirmed ? `${item.title} 예약 추출을 시작했어요` : UNCONFIRMED); }
+          if (type === 'started') { addLog('brew', `${item.time} ${item.title} 예약 추출 ${info.confirmed ? '시작' : '명령 전송, 시작 여부 미확인'}`); notify(info.confirmed ? `${item.title} 예약 추출을 시작했어요` : UNCONFIRMED); nightMode = false; screens.begin({ ...(findRecipe(item.slug) || r), config: item.config }); }
           if (type === 'skipped') { addLog('error', `${item.time} ${item.title} 건너뜀: ${info.error}`); notify(`예약을 건너뛰었어요. ${info.error}`); }
           if (type === 'failed') { addLog('error', `${item.time} ${item.title} 실패: ${info.error}`); notify(`예약 실패: ${info.error}`); }
           render();
         },
       });
-      addLog('schedule', `${schedTime} · ${r.title} 예약 등록`);
+      addLog('schedule', `${startTime} · ${r.title} 예약 등록`);
       nightMode = true;
       schedDays = 0;
       notify(`${whenText(targetTs)} ${r.title} 예약을 시작했어요`);
@@ -1340,6 +1328,7 @@
   });
 
   view.addEventListener('change', async e => {
+    if (screens.change(e)) return;
     if (e.target.matches('[data-compare]')) { compareSlug = e.target.value; render(); return; }
     if (e.target.matches('[data-pin-slot]')) {
       const idx = Number(e.target.dataset.pinSlot);
@@ -1387,6 +1376,11 @@
     if (sheet.open) sheet.close();
     if (parseRoute().name !== 'connect') report = null;
     show();
+  });
+
+  const screens = BrewScreens.create({
+    read, write, esc, clock, notify, render, findRecipe, toneOf, total, addLog, ble, route: parseRoute,
+    askAi(bean) { aiBean = { ...aiBean, ...bean, roast: bean.roast === '다크' ? '미디엄-다크' : bean.roast }; aiTab = 'create'; location.hash = '#ai'; },
   });
 
   // 새로고침하면 연결과 예약이 함께 사라진다. 조용히 없어지지 않게 알린다.

@@ -492,6 +492,8 @@
         await waitFor([ARMED], 10000); // 준비 알림을 건너뛰는 때가 있어 오지 않아도 진행한다
         guard();
         seen = [];
+        // 지난 잔의 저울 값이 새 추출의 값으로 읽히지 않게 비운다
+        if (state.telemetry) state.telemetry = { ...state.telemetry, waterGrams: null, weightGrams: null };
         await writeBytes(pkg.commitFrame);
         let started = null;
         try { started = await waitFor(AFTER_START, 8000); guard(); } catch (err) {
