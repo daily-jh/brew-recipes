@@ -373,7 +373,10 @@
     if (!viaBack && history.state && history.state.sheet) { history.back(); return; }
     if (calm()) { sheet.close(); return; }
     sheet.dataset.phase = 'closing';
-    sheet.addEventListener('animationend', () => { sheet.close(); delete sheet.dataset.phase; sheet.style.transform = ''; }, { once: true });
+    let done = false;
+    const finish = () => { if (done) return; done = true; sheet.close(); delete sheet.dataset.phase; sheet.style.transform = ''; };
+    sheet.addEventListener('animationend', finish, { once: true });
+    setTimeout(finish, 320); // 움직임이 돌지 않는 브라우저에서도 닫히게
   }
   function openSheet() {
     delete sheet.dataset.phase; sheet.style.transform = '';
