@@ -31,7 +31,11 @@
   const isCustom = r => Boolean(r && r.source);
 
   let last = read(LAST);
-  let skin = ['studio', 'forest', 'oled'].includes(read(SKIN_KEY)) ? read(SKIN_KEY) : 'studio';
+  const SKINS = ['coffee', 'studio', 'forest', 'oled'];
+  let skin = SKINS.includes(read(SKIN_KEY)) ? read(SKIN_KEY) : 'coffee';
+  // 레시피마다 커피 색 하나. 원장의 tone 이 없으면(가져온 레시피) 이름으로 고른다.
+  const TONES = ['roast', 'cold', 'cherry', 'caramel', 'leaf', 'berry'];
+  const toneOf = r => TONES.includes(r && r.tone) ? r.tone : TONES[[...String(r && r.slug || '')].reduce((n, c) => n + c.charCodeAt(0), 0) % TONES.length];
   let pins = Array.isArray(read(PINS_KEY)) && read(PINS_KEY).length === 3 ? read(PINS_KEY) : coreRecipes.slice(0, 3).map(r => r.slug);
   let bleLog = Array.isArray(read(LOG_KEY)) ? read(LOG_KEY) : [];
   let report = null;
@@ -82,7 +86,7 @@
   }
 
   function applySkin(nextSkin) {
-    skin = ['studio', 'forest', 'oled'].includes(nextSkin) ? nextSkin : 'studio';
+    skin = SKINS.includes(nextSkin) ? nextSkin : 'coffee';
     document.documentElement.dataset.skin = skin;
     write(SKIN_KEY, skin);
     for (const btn of document.querySelectorAll('[data-set-skin]')) {
@@ -186,7 +190,6 @@
     { name: '원두 구매', href: '#beans', words: '로스터리 판매처 네이버 스토어 쇼핑', icon: '<path d="M5 8h14l-1 12H6zM9 8V6.5a3 3 0 0 1 6 0V8"/>' },
     { name: '결과 연결', href: '#connect', words: 'colab 코랩 공유 링크 붙여 넣기 json zip 내려받기', icon: '<path d="M8 5H6v15h12V5h-2M9 3.5h6v3H9zM9 13l2 2 4-4"/>' },
   ];
-  const shortcuts = destinations.slice(0, 4);
   const out = href => /^https?:/.test(href) ? ' target="_blank" rel="noopener"' : '';
   const naver = q => `https://search.naver.com/search.naver?query=${encodeURIComponent(q)}`;
 
@@ -231,6 +234,7 @@
 
   function skinSwitcher(extraClass = '') {
     return `<div class="seg ${extraClass}" role="group" aria-label="디자인 스킨" data-skin-group>
+      <button type="button" class="seg-btn" data-set-skin="coffee" aria-pressed="${skin === 'coffee'}">커피</button>
       <button type="button" class="seg-btn" data-set-skin="studio" aria-pressed="${skin === 'studio'}">스튜디오</button>
       <button type="button" class="seg-btn" data-set-skin="forest" aria-pressed="${skin === 'forest'}">포레스트</button>
       <button type="button" class="seg-btn" data-set-skin="oled" aria-pressed="${skin === 'oled'}">OLED</button>
@@ -273,7 +277,6 @@
           <button type="submit" aria-label="검색">${icon('<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>')}</button>
           <div id="found" hidden></div>
         </form>
-        <nav class="quick" aria-label="바로가기">${shortcuts.map(s => `<a href="${s.href}"${out(s.href)}><i>${icon(s.icon)}</i>${s.name}</a>`).join('')}</nav>
       </section>
 
       <section class="kpi-strip" aria-label="브루잉 상태 요약">
@@ -299,10 +302,10 @@
         </a>
       </section>
 
-      <section class="hero-card" aria-label="선택한 레시피 대시보드">
+      <section class="hero-card" data-tone="${toneOf(r)}" aria-label="선택한 레시피 대시보드">
         <div class="hero-main">
           <div class="hero-head">
-            <div><h2>${esc(r.title)}</h2><span class="hero-tag">${esc(r.tag)}</span></div>
+            <div><h2><i class="dot" aria-hidden="true"></i>${esc(r.title)}</h2><span class="hero-tag">${esc(r.tag)}</span></div>
             ${more('#' + r.slug, '자세히')}
           </div>
           ${facts(r)}
@@ -340,7 +343,7 @@
           </div>
         </div>
         ${filteredRecipes.length
-          ? `<ul>${filteredRecipes.map(x => `<li><button type="button" class="recipe" data-pick="${x.slug}" aria-pressed="${x === r}"><span><strong>${esc(x.title)}${isCustom(x) ? ` <span class="badge ${esc(x.source)}">${x.source === 'ai' ? 'AI' : x.source === 'shared' ? '공유' : '클라우드'}</span>` : ''}</strong>
+          ? `<ul>${filteredRecipes.map(x => `<li><button type="button" class="recipe" data-pick="${x.slug}" data-tone="${toneOf(x)}" aria-pressed="${x === r}"><span><strong><i class="dot" aria-hidden="true"></i>${esc(x.title)}${isCustom(x) ? ` <span class="badge ${esc(x.source)}">${x.source === 'ai' ? 'AI' : x.source === 'shared' ? '공유' : '클라우드'}</span>` : ''}</strong>
             <span class="meta"><span>${x.config.dose}g</span><span>${x.water}ml</span><span>분쇄 ${x.config.grinderSize}</span>${!isCustom(x) ? `<span class="state ${state(x)}">${linked(x) ? '연결됨' : STATE[state(x)]}</span>` : ''}</span></span>${flow(x, maxTime, maxWater)}</button></li>`).join('')}</ul>`
           : `<p class="small soft" style="padding:18px 0">${listFilter === 'custom' && !homeQuery ? '아직 가져온 계정·AI 레시피가 없어요. <a href="#ai?tab=import">공유 링크나 AI 결과 바로 가져오기</a>' : `‘${esc(homeQuery)}’에 맞는 레시피가 없어요. <button type="button" class="link" id="reset-filter">전체 레시피 보기</button>`}</p>`}
       </section>
@@ -363,9 +366,33 @@
   }
 
   const sheet = document.getElementById('recipe-sheet');
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // 닫을 때도 올라올 때와 같은 길로 내려간다. 뒤로 가기·Esc·바깥 누르기·손잡이 끌기 모두 여기로 모인다.
+  function closeSheet(viaBack = false) {
+    if (!sheet.open || sheet.dataset.phase === 'closing') return;
+    if (!viaBack && history.state && history.state.sheet) { history.back(); return; }
+    if (calm()) { sheet.close(); return; }
+    sheet.dataset.phase = 'closing';
+    sheet.addEventListener('animationend', () => { sheet.close(); delete sheet.dataset.phase; sheet.style.transform = ''; }, { once: true });
+  }
+  function openSheet() {
+    delete sheet.dataset.phase; sheet.style.transform = '';
+    sheet.showModal();
+    if (!(history.state && history.state.sheet)) history.pushState({ sheet: true }, '');
+  }
   sheet.addEventListener('click', event => {
-    if (event.target.closest('[data-dismiss], a') || event.target === sheet) sheet.close();
+    if (event.target.closest('[data-dismiss]') || event.target === sheet) { event.preventDefault(); closeSheet(); }
+    else if (event.target.closest('a')) { if (history.state && history.state.sheet) history.replaceState(null, ''); sheet.close(); }
   });
+  sheet.addEventListener('cancel', event => { event.preventDefault(); closeSheet(); });
+  addEventListener('popstate', () => { if (sheet.open) closeSheet(true); });
+  {
+    let startY = null, dy = 0;
+    sheet.addEventListener('pointerdown', e => { if (e.target.closest('.grabber') || (sheet.scrollTop === 0 && e.target.closest('.sheet-head'))) { startY = e.clientY; dy = 0; sheet.setPointerCapture(e.pointerId); } });
+    sheet.addEventListener('pointermove', e => { if (startY === null) return; dy = Math.max(0, e.clientY - startY); sheet.style.transform = `translateY(${dy}px)`; });
+    const end = () => { if (startY === null) return; startY = null; if (dy > 90) closeSheet(); else sheet.style.transform = ''; };
+    sheet.addEventListener('pointerup', end); sheet.addEventListener('pointercancel', end);
+  }
   let noticeTimer;
   function notify(message) {
     const notice = document.getElementById('notice');
@@ -381,10 +408,11 @@
     if (matchMedia('(max-width:859px)').matches) {
       const recipe = findRecipe(slug);
       if (!recipe) return;
-      sheet.querySelector('.sheet-body').innerHTML = `<h2 id="sheet-title">${esc(recipe.title)}</h2><p class="soft">${esc(recipe.tag)}</p>${facts(recipe)}${curve(recipe)}
+      sheet.dataset.tone = toneOf(recipe);
+      sheet.querySelector('.sheet-body').innerHTML = `<div class="sheet-head"><h2 id="sheet-title"><i class="dot" aria-hidden="true"></i>${esc(recipe.title)}</h2><p class="soft">${esc(recipe.tag)}</p></div>${facts(recipe)}${curve(recipe)}
         <div class="btn-row"><button type="button" class="btn main" data-ble-brew="${slug}">BLE 바로 추출</button><a class="btn subtle" href="#schedule?recipe=${slug}">예약 추출</a></div>
         ${next(recipe)}${more('#' + slug, '레시피 자세히 보기')}`;
-      sheet.showModal();
+      openSheet();
     } else {
       const hero = view.querySelector('.hero-card');
       if (hero) hero.scrollIntoView({ block: 'nearest' });
@@ -420,7 +448,7 @@
     const r = scaleRecipe(baseRecipe, detailScale);
     const done = brewed[baseRecipe.slug] === baseRecipe.fingerprint;
     const cmp = compareSlug && compareSlug !== baseRecipe.slug ? findRecipe(compareSlug) : null;
-    return `<header class="band"><div class="in"><a class="back" href="#">레시피 대시보드</a>
+    return `<header class="band" data-tone="${toneOf(baseRecipe)}"><div class="in"><a class="back" href="#">레시피 대시보드</a>
         <div class="detail"><div><h1 tabindex="-1">${esc(baseRecipe.title)}</h1><p>${esc(baseRecipe.tag)}${detailScale !== 1 ? ` · ×${detailScale} 배율 적용` : ''}</p>${facts(r)}</div>
         <div>${compareControl(baseRecipe)}${curve(r, cmp)}</div></div></div></header>
       <div class="in body">
@@ -981,7 +1009,9 @@
   });
 
   const fail = (message, id = 'error') => { const e = document.getElementById(id); if (e) { e.textContent = message; e.scrollIntoView({ block: 'center' }); } };
-  const show = () => { render(); scrollTo(0, 0); const h1 = view.querySelector('h1'); if (h1) h1.focus({ preventScroll: true }); };
+  const paint = () => { render(); scrollTo(0, 0); const h1 = view.querySelector('h1'); if (h1) h1.focus({ preventScroll: true }); };
+  // 화면을 바꿀 때 앱처럼 짧게 이어 준다. 지원하지 않는 브라우저와 움직임 줄이기에서는 바로 바꾼다.
+  const show = () => document.startViewTransition && !calm() ? document.startViewTransition(paint) : paint();
   function finish(store, items) { links = store; report = items; write(KEY, links); show(); }
   function apply(text, id) {
     try { const outRes = importText(coreRecipes, links, text, nowIso()); finish(outRes.store, outRes.items); } catch (e) { fail(e.message, id); }
