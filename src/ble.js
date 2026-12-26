@@ -219,6 +219,17 @@
     }
     return null;
   }
+  // 알림이 몰리면 알림 하나에 프레임이 여러 개 붙어 온다. 길이 칸을 보고 나눈다.
+  function splitFrames(view) {
+    const b = new Uint8Array(view.buffer, view.byteOffset, view.byteLength), out = [];
+    for (let at = 0; at < b.length;) {
+      const len = at + 9 <= b.length ? new DataView(b.buffer, b.byteOffset + at).getUint32(5, true) : 0;
+      if (len < 12 || at + len > b.length) { out.push(b.subarray(at)); break; }
+      out.push(b.subarray(at, at + len));
+      at += len;
+    }
+    return out;
+  }
   const EMPTY_TELEMETRY = { stateCode: null, stateKey: 'unknown', stateLabel: '연결됨', ready: false, busy: false, done: false, supplyIssue: '', weightGrams: null, waterGrams: null };
 
   function detectEnvironment(nav = typeof navigator !== 'undefined' ? navigator : {}) {
@@ -287,7 +298,7 @@
       lastError: '',
       schedule: null,
     };
-    let device = null, cmdChar = null, statusChar = null;
+    let device = null, cmdChar = null, statusChar = null, writeWay = '';
     let opening = null, writing = Promise.resolve();
     let seen = []; // 마지막 명령 이후 머신이 알려 온 상태
     let wakeWanted = false, wakeLock = null;
@@ -302,24 +313,24 @@
     };
 
     // 블루투스는 한 번에 하나만 쓸 수 있어 차례로 보낸다.
-    // xBloom Studio의 FFE1은 Write Without Response 규격이며, Bluefy 등 브라우저 차이에 따라 자동 폴백한다.
+    // 머신은 '응답 없는 쓰기'만 받는다. 속성에 write가 있어도 '응답 있는 쓰기'는 거절한다(CBATTErrorDomain 14).
+    // 브라우저마다 있는 함수가 달라 연결 직후 첫 명령에서 되는 방식을 정하고, 그 뒤로는 바꾸지 않는다.
+    // 추출 명령을 다른 방식으로 다시 보내면 두 번 시작될 수 있기 때문이다.
+    const WRITE_WAYS = ['writeValueWithoutResponse', 'writeValue', 'writeValueWithResponse'];
+    const WRITE_GAP_MS = 120; // 응답이 없어 몰아 보내면 머신이 놓친다
     function writeBytes(bytes) {
       const job = writing.then(async () => {
         const c = cmdChar;
         if (!c) throw new Error('xBloom Studio가 연결되어 있지 않아요.');
-        const can = c.properties || {};
-        const order = [];
-        if (can.writeWithoutResponse !== false && typeof c.writeValueWithoutResponse === 'function') order.push(() => c.writeValueWithoutResponse(bytes));
-        if (typeof c.writeValue === 'function') order.push(() => c.writeValue(bytes));
-        if (can.write !== false && typeof c.writeValueWithResponse === 'function') order.push(() => c.writeValueWithResponse(bytes));
-        if (!order.length) throw new Error('이 브라우저는 BLE 쓰기를 지원하지 않아요.');
-        let lastErr;
-        for (const fn of order) {
-          try { return await fn(); } catch (err) { lastErr = err; }
+        if (writeWay) return c[writeWay](bytes);
+        let lastErr = new Error('이 브라우저는 BLE 쓰기를 지원하지 않아요.');
+        for (const way of WRITE_WAYS) {
+          if (typeof c[way] !== 'function') continue;
+          try { await c[way](bytes); writeWay = way; return undefined; } catch (err) { lastErr = err; }
         }
         throw lastErr;
       });
-      writing = job.catch(() => {});
+      writing = job.catch(() => {}).then(() => sleep(WRITE_GAP_MS));
       return job;
     }
 
@@ -350,10 +361,12 @@
     if (doc) doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'visible' && wakeWanted) keepAwake(true); });
 
     function onNotify(event) {
-      const part = parseTelemetry(event.target.value);
-      if (!part) return;
-      if (part.stateCode !== undefined) seen.push(part.stateCode);
-      state.telemetry = { ...EMPTY_TELEMETRY, ...state.telemetry, ...part };
+      const parts = splitFrames(event.target.value).map(parseTelemetry).filter(Boolean);
+      if (!parts.length) return;
+      for (const part of parts) {
+        if (part.stateCode !== undefined) seen.push(part.stateCode);
+        state.telemetry = { ...EMPTY_TELEMETRY, ...state.telemetry, ...part };
+      }
       emit();
     }
 
@@ -372,32 +385,40 @@
       const target = device;
       const work = (async () => {
         const server = await target.gatt.connect();
-        const service = await server.getPrimaryService(SERVICE_UUID);
+        const service = await server.getPrimaryService(SERVICE_UUID).catch(err => {
+          if (err && err.name === 'NotFoundError') throw new Error('고른 기기가 xBloom Studio가 아니에요. 이름이 XBLOOM으로 시작하는 기기를 골라 주세요.');
+          throw err;
+        });
         const command = await service.getCharacteristic(CHAR_COMMAND);
-        let status = null;
-        try {
-          status = await service.getCharacteristic(CHAR_STATUS);
-          await status.startNotifications();
-        } catch {}
+        const status = await service.getCharacteristic(CHAR_STATUS);
+        // 상태를 못 받으면 물 부족도, 이미 추출 중인지도 알 수 없다. 몇 번 더 해 보고 안 되면 연결됐다고 하지 않는다.
+        for (let left = 2; ; left--) {
+          try { await status.startNotifications(); break; } catch (err) {
+            if (!left) throw new Error(`머신 상태를 받지 못했어요. 머신 전원을 다시 켜고 다시 연결해 주세요. (${(err && err.message) || err})`);
+            await sleep(300);
+          }
+        }
         return { command, status };
       })();
       work.catch(() => {});
       opening = Promise.race([work, sleep(20000).then(() => { throw new Error('머신이 응답하지 않아요. 전원과 거리를 확인하고, 공식 xBloom 앱이 백그라운드에 켜져 있으면 완전히 닫아 주세요.'); })])
         .then(async found => {
           cmdChar = found.command;
+          writeWay = '';
           statusChar = found.status;
-          if (statusChar) statusChar.addEventListener('characteristicvaluechanged', onNotify);
+          statusChar.addEventListener('characteristicvaluechanged', onNotify);
+          await sleep(180); // 아이폰은 알림을 켠 직후의 명령을 놓칠 때가 있다
+          try {
+            await writeBytes(buildFrame(OPCODE.SESSION_START, [0xB9, 0, 0, 0, 0x01, 0, 0, 0]));
+            await writeBytes(buildFrame(OPCODE.STATUS_QUERY));
+          } catch (err) {
+            throw new Error(`머신에 명령을 보내지 못했어요. 머신 전원을 다시 켜고 다시 연결해 주세요. (${(err && err.message) || err})`);
+          }
+          if (!cmdChar) throw new Error('연결하자마자 끊겼어요. 공식 xBloom 앱을 완전히 닫고 다시 연결해 주세요.');
           state.connected = true;
           state.deviceName = target.name || 'xBloom Studio';
           state.lastError = '';
           emit();
-          // iOS CoreBluetooth/Bluefy 알림 설정 안정화 대기 후 초기 상태 조회 (실패해도 연결은 유지)
-          await sleep(180);
-          try {
-            await writeBytes(buildFrame(OPCODE.SESSION_START, [0xB9, 0, 0, 0, 0x01, 0, 0, 0]));
-            await sleep(120);
-            await writeBytes(buildFrame(OPCODE.STATUS_QUERY));
-          } catch {}
         })
         .catch(err => {
           try { target.gatt.disconnect(); } catch {}
@@ -417,10 +438,12 @@
       }
       if (state.connected) return state.deviceName;
       state.connecting = true;
+      let choosing = false;
       state.lastError = '';
       emit();
       try {
         let picked;
+        choosing = true;
         if (env.isBluefy) {
           picked = await nav.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [SERVICE_UUID] });
         } else {
@@ -434,13 +457,14 @@
             picked = await nav.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [SERVICE_UUID] });
           }
         }
+        choosing = false;
         if (device && device !== picked) device.removeEventListener('gattserverdisconnected', onDisconnect);
         device = picked;
         device.addEventListener('gattserverdisconnected', onDisconnect);
         await openDevice();
         return state.deviceName;
       } catch (err) {
-        state.lastError = err && err.name === 'NotFoundError'
+        state.lastError = choosing && err && err.name === 'NotFoundError'
           ? '기기 선택을 취소했어요. 목록에 xBloom이 보이지 않으면 공식 xBloom 앱을 완전히 닫고 다시 시도해 주세요.'
           : (err && err.message) || '블루투스 연결에 실패했어요.';
         throw new Error(state.lastError);
