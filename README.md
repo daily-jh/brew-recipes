@@ -20,9 +20,9 @@
 
 ## 아이폰 단독 자동화 (PC · 서버 없이)
 
-`src/ble.js`가 xBloom Studio BLE 프로토콜(`0000e0ff-3c17-d293-8e48-14fe2e4da212`, `FFE1`/`FFE2`, CRC-16/KERMIT)을 브라우저에서 직접 구현한다.
+`src/ble.js`가 xBloom Studio BLE 프로토콜(`0000e0ff-3c17-d293-8e48-14fe2e4da212`, `FFE1`/`FFE2`, CRC-16/KERMIT)을 브라우저에서 직접 구현한다. 바이트 규격은 `tests/ble-golden.json`과 한 글자도 다르지 않아야 한다. 이 파일은 [xBloom-bleUI](https://github.com/ennemate/xBloom-bleUI)의 프로토콜 코드로 만든 기준값이며, 테스트가 실패하면 기준값이 아니라 `ble.js`를 고친다. `0x42`를 보내는 순간 추출이 시작된다.
 
-1. **Bluefy 야간 거치 완전 자동**: 아이폰 무료 앱 **Bluefy – Web BLE Browser**에서 홈페이지를 열고 `#schedule`에서 xBloom Studio를 연결한 뒤 시각·레시피·준비 체크리스트를 확인해 예약을 시작한다. `Bluefy`의 화면 꺼짐 방지 기능과 야간 OLED 시계 화면으로 대기하다가 **T-30초** 연결·물/원두 상태 점검 후 정각에 자동 추출한다.
+1. **Bluefy 야간 거치 완전 자동**: 아이폰 무료 앱 **Bluefy – Web BLE Browser**에서 홈페이지를 열고 `#schedule`에서 xBloom Studio를 연결한 뒤 시각·레시피·준비 체크리스트를 확인해 예약을 시작한다. `Bluefy`의 화면 꺼짐 방지 기능과 야간 OLED 시계 화면으로 대기하다가 **T-30초** 연결·물/원두 상태 점검 후 정각에 추출 명령을 보낸다(전송과 준비 확인에 5~15초가 걸린다). 준비 확인 한 번에 추출은 한 번이다. 반복 예약은 매번 `준비를 마쳤어요`를 눌러야 하고, 확인이 없거나 5분 넘게 늦으면 건너뛴다. 화면을 새로고침하면 예약이 풀리며 다시 열 때 알려 준다. 아이폰 자동 잠금은 ‘안 함’으로 둔다.
 2. **iOS 단축어 1탭 자동화**: 취침 중 화면을 꺼 두고 싶다면 `#schedule`의 **iOS 단축어 1탭** 탭에서 `bluefy://open?url=...` 주소를 복사해 아이폰 `단축어 → 자동화 → 특정 시간 → URL 열기`에 등록한다.
 3. **기존 PC bleUI 2.5.0 예약 (선택)**: 머신 옆에 PC가 켜져 있다면 `#schedule`의 **PC bleUI 2.5.0** 탭에서 `brew-clock.html`을 내려받아 `bleUI`의 `static/`에 넣고 LAN 주소(`192.168.x.x:8000`)로 연동할 수 있다.
 
@@ -45,4 +45,4 @@ python3 src/fonts/subset.py <PretendardVariable.woff2>
 
 ## 브라우저 저장소
 
-`brew-links`(예전 값, 읽기만 함), `brew-links-v2`(링크와 검증 상태), `brew-extracted`(머신 추출 확인), `brew-last`(마지막으로 고른 레시피), `brew-skin`(디자인 스킨), `brew-kiosk-pins`(거치 빠른 추출 3슬롯), `brew-ble-log`(BLE 실행 기록), `brew-custom-recipes`(가져온 계정·공유·AI 레시피), `brew-xbloom-session`(로그인 유지 세션 토큰).
+`brew-links`(예전 값, 읽기만 함), `brew-links-v2`(링크와 검증 상태), `brew-extracted`(머신 추출 확인), `brew-last`(마지막으로 고른 레시피), `brew-skin`(디자인 스킨), `brew-kiosk-pins`(거치 빠른 추출 3슬롯), `brew-ble-log`(BLE 실행 기록), `brew-custom-recipes`(가져온 계정·공유·AI 레시피), `brew-xbloom-session`(로그인 유지 세션 토큰), `brew-schedule`(걸어 둔 예약의 시각과 이름, 새로고침으로 풀렸는지 알리는 용도).

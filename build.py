@@ -138,11 +138,11 @@ def main():
     source = register_source(recipes)
     (NOTEBOOK / "xBloom_레시피_등록.ipynb").write_text(json.dumps(notebook(recipes, source), ensure_ascii=False, indent=1), encoding="utf-8")
     pc = source + "\n\nif __name__ == '__main__':\n    main(sys.argv[1] if len(sys.argv) > 1 else ALL)\n"
-    with zipfile.ZipFile(DIST / ZIP_NAME, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("README.txt", PC_README)
-        z.writestr("register.py", pc)
-        for r in recipes:
-            z.writestr(f"configs/{r['slug']}.json", dump(r["config"]))
+    # 날짜와 압축 방식을 고정해 내용이 같으면 파일도 같게 한다. CI가 dist/ 를 다시 만들어 비교한다.
+    entries = {"README.txt": PC_README, "register.py": pc, **{f"configs/{r['slug']}.json": dump(r["config"]) for r in recipes}}
+    with zipfile.ZipFile(DIST / ZIP_NAME, "w") as z:
+        for name, text in entries.items():
+            z.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), text)
     print(f"레시피 {len(recipes)}종, 푸어 {sum(len(r['config']['pourList']) for r in recipes)}개")
 
 

@@ -1,0 +1,519 @@
+{
+ "source": "xBloom-bleUI xbloom_ble.protocol 2.5.1 (commit 2a39b1e)로 만든 기준 바이트. 다시 만들 때만 고친다.",
+ "commands": {
+  "commit": "580101421f0c000000017fcf",
+  "cancel": "580101479e0c00000001553e",
+  "status": "580101561f0c00000001c015",
+  "tare": "58010134210c000000018c78",
+  "waterStop": "5801019b110c000000013643",
+  "grinderStop": "580101b10d0c00000001a6ba",
+  "grinderExit": "5801014c1f0c000000015e49"
+ },
+ "cases": [
+  {
+   "name": "via-hot",
+   "config": {
+    "theName": "VIA HOT · Sweet",
+    "dose": 16,
+    "grandWater": 15,
+    "grinderSize": 58,
+    "rpm": 80,
+    "cupType": 2,
+    "adaptedModel": 1,
+    "isEnableBypassWater": 2,
+    "bypassVolume": 0,
+    "isSetGrinderSize": 1,
+    "pourList": [
+     {
+      "theName": "Bloom",
+      "volume": 40,
+      "temperature": 93,
+      "flowRate": 3.5,
+      "pattern": 3,
+      "pausing": 35,
+      "isEnableVibrationBefore": 1,
+      "isEnableVibrationAfter": 2
+     },
+     {
+      "theName": "Pour1",
+      "volume": 100,
+      "temperature": 93,
+      "flowRate": 3.5,
+      "pattern": 3,
+      "pausing": 30,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     },
+     {
+      "theName": "Pour2",
+      "volume": 100,
+      "temperature": 93,
+      "flowRate": 3.5,
+      "pattern": 2,
+      "pausing": 0,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     }
+    ]
+   },
+   "frames": [
+    "580101a41f1400000001b900000001000000bdd1",
+    "580101a61f1800000001000000000000000010000000088c",
+    "580101a81f14000000010000dc420000b44221a1",
+    "580101411f270000000118285d0201dd005023645d0200e2000023645d0100000000233a96b3ee"
+   ]
+  },
+  {
+   "name": "via-ice",
+   "config": {
+    "theName": "VIA ICE · Sweet",
+    "dose": 16,
+    "grandWater": 10,
+    "grinderSize": 58,
+    "rpm": 80,
+    "cupType": 2,
+    "adaptedModel": 1,
+    "isEnableBypassWater": 2,
+    "bypassVolume": 0,
+    "isSetGrinderSize": 1,
+    "pourList": [
+     {
+      "theName": "Bloom",
+      "volume": 40,
+      "temperature": 93,
+      "flowRate": 3.5,
+      "pattern": 3,
+      "pausing": 35,
+      "isEnableVibrationBefore": 1,
+      "isEnableVibrationAfter": 2
+     },
+     {
+      "theName": "Pour1",
+      "volume": 40,
+      "temperature": 93,
+      "flowRate": 3.5,
+      "pattern": 3,
+      "pausing": 30,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     },
+     {
+      "theName": "Pour2",
+      "volume": 40,
+      "temperature": 93,
+      "flowRate": 3.5,
+      "pattern": 3,
+      "pausing": 25,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     },
+     {
+      "theName": "Pour3",
+      "volume": 40,
+      "temperature": 93,
+      "flowRate": 3.5,
+      "pattern": 2,
+      "pausing": 0,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     }
+    ]
+   },
+   "frames": [
+    "580101a41f1400000001b900000001000000bdd1",
+    "580101a61f1800000001000000000000000010000000088c",
+    "580101a81f14000000010000dc420000b44221a1",
+    "580101411f2f0000000120285d0201dd005023285d0200e2000023285d0200e7000023285d0100000000233a640f92"
+   ]
+  },
+  {
+   "name": "5876",
+   "config": {
+    "theName": "김승백 · 5876 (259ml)",
+    "dose": 14,
+    "grandWater": 18.5,
+    "grinderSize": 65,
+    "rpm": 120,
+    "cupType": 2,
+    "adaptedModel": 1,
+    "isEnableBypassWater": 2,
+    "bypassVolume": 0,
+    "isSetGrinderSize": 1,
+    "pourList": [
+     {
+      "theName": "Bloom",
+      "volume": 50,
+      "temperature": 94,
+      "flowRate": 3,
+      "pattern": 3,
+      "pausing": 18,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     },
+     {
+      "theName": "Pour1",
+      "volume": 80,
+      "temperature": 94,
+      "flowRate": 3.5,
+      "pattern": 3,
+      "pausing": 12,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 1
+     },
+     {
+      "theName": "Pour2",
+      "volume": 70,
+      "temperature": 94,
+      "flowRate": 3.5,
+      "pattern": 3,
+      "pausing": 15,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     },
+     {
+      "theName": "Pour3",
+      "volume": 59,
+      "temperature": 94,
+      "flowRate": 3,
+      "pattern": 3,
+      "pausing": 0,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     }
+    ]
+   },
+   "frames": [
+    "580101a41f1400000001b900000001000000bdd1",
+    "580101a61f180000000100000000000000000e000000ebe1",
+    "580101a81f14000000010000dc420000b44221a1",
+    "580101411f2f0000000120325e0200ee00781e505e0202f4000023465e0200f10000233b5e02000000001e41b966cf"
+   ]
+  },
+  {
+   "name": "round-one",
+   "config": {
+    "theName": "김승백 타도 · 김동민 세팅",
+    "dose": 15,
+    "grandWater": 15,
+    "grinderSize": 65,
+    "rpm": 120,
+    "cupType": 2,
+    "adaptedModel": 1,
+    "isEnableBypassWater": 2,
+    "bypassVolume": 0,
+    "isSetGrinderSize": 1,
+    "pourList": [
+     {
+      "theName": "Bloom",
+      "volume": 60,
+      "temperature": 92,
+      "flowRate": 3.5,
+      "pattern": 3,
+      "pausing": 18,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     },
+     {
+      "theName": "Pour1",
+      "volume": 60,
+      "temperature": 91,
+      "flowRate": 3.5,
+      "pattern": 3,
+      "pausing": 18,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     },
+     {
+      "theName": "Pour2",
+      "volume": 60,
+      "temperature": 90,
+      "flowRate": 3.5,
+      "pattern": 3,
+      "pausing": 18,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     },
+     {
+      "theName": "Pour3",
+      "volume": 45,
+      "temperature": 89,
+      "flowRate": 3,
+      "pattern": 1,
+      "pausing": 0,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     }
+    ]
+   },
+   "frames": [
+    "580101a41f1400000001b900000001000000bdd1",
+    "580101a61f180000000100000000000000000f00000050fd",
+    "580101a81f14000000010000dc420000b44221a1",
+    "580101411f2f00000001203c5c0200ee0078233c5b0200ee0000233c5a0200ee0000232d5900000000001e41964f46"
+   ]
+  },
+  {
+   "name": "4446",
+   "config": {
+    "theName": "김동민 · 4446",
+    "dose": 12,
+    "grandWater": 15,
+    "grinderSize": 66,
+    "rpm": 120,
+    "cupType": 2,
+    "adaptedModel": 1,
+    "isEnableBypassWater": 2,
+    "bypassVolume": 0,
+    "isSetGrinderSize": 1,
+    "pourList": [
+     {
+      "theName": "Bloom",
+      "volume": 40,
+      "temperature": 92,
+      "flowRate": 3,
+      "pattern": 3,
+      "pausing": 22,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     },
+     {
+      "theName": "Pour1",
+      "volume": 40,
+      "temperature": 92,
+      "flowRate": 3,
+      "pattern": 3,
+      "pausing": 22,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     },
+     {
+      "theName": "Pour2",
+      "volume": 40,
+      "temperature": 92,
+      "flowRate": 3,
+      "pattern": 3,
+      "pausing": 22,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     },
+     {
+      "theName": "Pour3",
+      "volume": 60,
+      "temperature": 92,
+      "flowRate": 3,
+      "pattern": 1,
+      "pausing": 0,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     }
+    ]
+   },
+   "frames": [
+    "580101a41f1400000001b900000001000000bdd1",
+    "580101a61f180000000100000000000000000c0000009dd8",
+    "580101a81f14000000010000dc420000b44221a1",
+    "580101411f2f0000000120285c0200ea00781e285c0200ea00001e285c0200ea00001e3c5c00000000001e4296c8e7"
+   ]
+  },
+  {
+   "name": "round-two",
+   "config": {
+    "theName": "동민님 레시피 · 김승백 세팅",
+    "dose": 12,
+    "grandWater": 15,
+    "grinderSize": 66,
+    "rpm": 120,
+    "cupType": 2,
+    "adaptedModel": 1,
+    "isEnableBypassWater": 2,
+    "bypassVolume": 0,
+    "isSetGrinderSize": 1,
+    "pourList": [
+     {
+      "theName": "Bloom",
+      "volume": 40,
+      "temperature": 92,
+      "flowRate": 3.5,
+      "pattern": 3,
+      "pausing": 23,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     },
+     {
+      "theName": "Pour1",
+      "volume": 40,
+      "temperature": 92,
+      "flowRate": 3.5,
+      "pattern": 3,
+      "pausing": 23,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     },
+     {
+      "theName": "Pour2",
+      "volume": 40,
+      "temperature": 92,
+      "flowRate": 3.5,
+      "pattern": 3,
+      "pausing": 23,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     },
+     {
+      "theName": "Pour3",
+      "volume": 60,
+      "temperature": 92,
+      "flowRate": 3.5,
+      "pattern": 1,
+      "pausing": 0,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     }
+    ]
+   },
+   "frames": [
+    "580101a41f1400000001b900000001000000bdd1",
+    "580101a61f180000000100000000000000000c0000009dd8",
+    "580101a81f14000000010000dc420000b44221a1",
+    "580101411f2f0000000120285c0200e9007823285c0200e9000023285c0200e90000233c5c000000000023429659df"
+   ]
+  },
+  {
+   "name": "split-bypass-rt",
+   "config": {
+    "dose": 14,
+    "grinderSize": 65,
+    "rpm": 120,
+    "isEnableBypassWater": 1,
+    "bypassVolume": 30,
+    "pourList": [
+     {
+      "volume": 150,
+      "temperature": 94,
+      "flowRate": 3.5,
+      "pattern": 3,
+      "pausing": 20,
+      "isEnableVibrationBefore": 1,
+      "isEnableVibrationAfter": 2
+     },
+     {
+      "volume": 109,
+      "temperature": 93,
+      "flowRate": 3.0,
+      "pattern": 1,
+      "pausing": 0,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 1
+     }
+    ],
+    "bypassTemperature": 0
+   },
+   "frames": [
+    "580101a41f1400000001b900000001000000bdd1",
+    "580101a61f18000000010000f041000000000e0000001fc7",
+    "580101a81f14000000010000dc420000b44221a1",
+    "580101411f2300000001147f5e0201175e0201ec0078236d5d00020000001e41b9e180"
+   ]
+  },
+  {
+   "name": "bypass-85",
+   "config": {
+    "dose": 18,
+    "grinderSize": 70,
+    "rpm": 100,
+    "isEnableBypassWater": 1,
+    "bypassVolume": 70,
+    "pourList": [
+     {
+      "volume": 40,
+      "temperature": 92,
+      "flowRate": 3.0,
+      "pattern": 3,
+      "pausing": 30,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     },
+     {
+      "volume": 176,
+      "temperature": 92,
+      "flowRate": 3.0,
+      "pattern": 2,
+      "pausing": 5,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     }
+    ],
+    "bypassTemperature": 85
+   },
+   "frames": [
+    "580101a41f1400000001b900000001000000bdd1",
+    "580101a61f180000000100008c4200805444120000004689",
+    "580101a81f14000000010000dc420000b44221a1",
+    "580101411f230000000114285c0200e200641e7f5c0100315c0100fb00001e46780b79"
+   ]
+  },
+  {
+   "name": "ratio-search",
+   "config": {
+    "dose": 17,
+    "grinderSize": 60,
+    "rpm": 90,
+    "isEnableBypassWater": 2,
+    "bypassVolume": 0,
+    "pourList": [
+     {
+      "volume": 50,
+      "temperature": 93,
+      "flowRate": 3.2,
+      "pattern": 3,
+      "pausing": 30,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     },
+     {
+      "volume": 187,
+      "temperature": 92,
+      "flowRate": 3.2,
+      "pattern": 3,
+      "pausing": 0,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     }
+    ]
+   },
+   "frames": [
+    "580101a41f1400000001b900000001000000bdd1",
+    "580101a61f18000000010000000000000000120000007eb5",
+    "580101a81f14000000010000dc420000b44221a1",
+    "580101411f230000000114325d0200e2005a207f5c02003c5c0200000000203c847f80"
+   ]
+  },
+  {
+   "name": "hot-water-300-93",
+   "config": {
+    "dose": 15,
+    "grinderSize": 0,
+    "rpm": 80,
+    "isEnableBypassWater": 2,
+    "bypassVolume": 0,
+    "pourList": [
+     {
+      "volume": 300,
+      "temperature": 93,
+      "flowRate": 3.2,
+      "pattern": 1,
+      "pausing": 0,
+      "isEnableVibrationBefore": 2,
+      "isEnableVibrationAfter": 2
+     }
+    ]
+   },
+   "frames": [
+    "580101a41f1400000001b900000001000000bdd1",
+    "580101a61f180000000100000000000000000f00000050fd",
+    "580101a81f14000000010000dc420000b44221a1",
+    "580101441f1f00000001107f5d00007f5d00002e5d000000000020fec842ce"
+   ]
+  }
+ ]
+}
