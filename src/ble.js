@@ -302,15 +302,22 @@
     };
 
     // 블루투스는 한 번에 하나만 쓸 수 있어 차례로 보낸다.
+    // xBloom Studio의 FFE1은 Write Without Response 규격이며, Bluefy 등 브라우저 차이에 따라 자동 폴백한다.
     function writeBytes(bytes) {
       const job = writing.then(async () => {
         const c = cmdChar;
         if (!c) throw new Error('xBloom Studio가 연결되어 있지 않아요.');
         const can = c.properties || {};
-        if (can.write !== false && typeof c.writeValueWithResponse === 'function') return c.writeValueWithResponse(bytes);
-        if (typeof c.writeValueWithoutResponse === 'function') return c.writeValueWithoutResponse(bytes);
-        if (typeof c.writeValue === 'function') return c.writeValue(bytes);
-        throw new Error('이 브라우저는 BLE 쓰기를 지원하지 않아요.');
+        const order = [];
+        if (can.writeWithoutResponse !== false && typeof c.writeValueWithoutResponse === 'function') order.push(() => c.writeValueWithoutResponse(bytes));
+        if (typeof c.writeValue === 'function') order.push(() => c.writeValue(bytes));
+        if (can.write !== false && typeof c.writeValueWithResponse === 'function') order.push(() => c.writeValueWithResponse(bytes));
+        if (!order.length) throw new Error('이 브라우저는 BLE 쓰기를 지원하지 않아요.');
+        let lastErr;
+        for (const fn of order) {
+          try { return await fn(); } catch (err) { lastErr = err; }
+        }
+        throw lastErr;
       });
       writing = job.catch(() => {});
       return job;
@@ -367,22 +374,30 @@
         const server = await target.gatt.connect();
         const service = await server.getPrimaryService(SERVICE_UUID);
         const command = await service.getCharacteristic(CHAR_COMMAND);
-        const status = await service.getCharacteristic(CHAR_STATUS);
-        await status.startNotifications();
+        let status = null;
+        try {
+          status = await service.getCharacteristic(CHAR_STATUS);
+          await status.startNotifications();
+        } catch {}
         return { command, status };
       })();
       work.catch(() => {});
-      opening = Promise.race([work, sleep(20000).then(() => { throw new Error('머신이 응답하지 않아요. 전원과 거리를 확인하고, 공식 앱이 연결 중이면 닫아 주세요.'); })])
+      opening = Promise.race([work, sleep(20000).then(() => { throw new Error('머신이 응답하지 않아요. 전원과 거리를 확인하고, 공식 xBloom 앱이 백그라운드에 켜져 있으면 완전히 닫아 주세요.'); })])
         .then(async found => {
           cmdChar = found.command;
           statusChar = found.status;
-          statusChar.addEventListener('characteristicvaluechanged', onNotify);
+          if (statusChar) statusChar.addEventListener('characteristicvaluechanged', onNotify);
           state.connected = true;
           state.deviceName = target.name || 'xBloom Studio';
           state.lastError = '';
           emit();
-          await writeBytes(buildFrame(OPCODE.SESSION_START, [0xB9, 0, 0, 0, 0x01, 0, 0, 0]));
-          await writeBytes(buildFrame(OPCODE.STATUS_QUERY));
+          // iOS CoreBluetooth/Bluefy 알림 설정 안정화 대기 후 초기 상태 조회 (실패해도 연결은 유지)
+          await sleep(180);
+          try {
+            await writeBytes(buildFrame(OPCODE.SESSION_START, [0xB9, 0, 0, 0, 0x01, 0, 0, 0]));
+            await sleep(120);
+            await writeBytes(buildFrame(OPCODE.STATUS_QUERY));
+          } catch {}
         })
         .catch(err => {
           try { target.gatt.disconnect(); } catch {}
@@ -406,12 +421,18 @@
       emit();
       try {
         let picked;
-        try {
-          picked = await nav.bluetooth.requestDevice({ filters: [{ namePrefix: NAME_PREFIX }], optionalServices: [SERVICE_UUID] });
-        } catch (err) {
-          if (err && ['NotFoundError', 'SecurityError', 'NotAllowedError'].includes(err.name)) throw err;
-          // Bluefy 구버전 필터 호환 폴백
+        if (env.isBluefy) {
           picked = await nav.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [SERVICE_UUID] });
+        } else {
+          try {
+            picked = await nav.bluetooth.requestDevice({
+              filters: [{ services: [SERVICE_UUID] }, { namePrefix: NAME_PREFIX }, { namePrefix: 'xBloom' }],
+              optionalServices: [SERVICE_UUID],
+            });
+          } catch (err) {
+            if (err && ['NotFoundError', 'SecurityError', 'NotAllowedError'].includes(err.name)) throw err;
+            picked = await nav.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [SERVICE_UUID] });
+          }
         }
         if (device && device !== picked) device.removeEventListener('gattserverdisconnected', onDisconnect);
         device = picked;
@@ -419,7 +440,9 @@
         await openDevice();
         return state.deviceName;
       } catch (err) {
-        state.lastError = err && err.name === 'NotFoundError' ? '기기 선택을 취소했어요.' : (err && err.message) || '블루투스 연결에 실패했어요.';
+        state.lastError = err && err.name === 'NotFoundError'
+          ? '기기 선택을 취소했어요. 목록에 xBloom이 보이지 않으면 공식 xBloom 앱을 완전히 닫고 다시 시도해 주세요.'
+          : (err && err.message) || '블루투스 연결에 실패했어요.';
         throw new Error(state.lastError);
       } finally {
         state.connecting = false;

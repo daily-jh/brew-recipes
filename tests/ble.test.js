@@ -240,3 +240,51 @@ test('아이폰 Safari / Bluefy 감지 및 Bluefy 딥링크·예약 시각 계�
   assert.equal(formatCountdown(3665000), '1시간 01분 05초');
   assert.equal(formatCountdown(28000), '00:28');
 });
+
+test('Bluefy에서는 acceptAllDevices로 탐색하고 FFE1은 writeWithoutResponse 실패 시 writeValue로 폴백하며 초기 조회 실패로 끊기지 않는다', async () => {
+  let reqOpts = null;
+  let calls = [];
+  const cmdChar = {
+    properties: {},
+    async writeValueWithoutResponse() { calls.push('wo'); throw new Error('unsupported'); },
+    async writeValue() { calls.push('wv'); },
+  };
+  const statusChar = {
+    addEventListener() {},
+    removeEventListener() {},
+    async startNotifications() { throw new Error('notify busy'); },
+  };
+  const dev = {
+    name: 'XBLOOM-TEST',
+    addEventListener() {},
+    removeEventListener() {},
+    gatt: {
+      connected: true,
+      disconnect() { this.connected = false; },
+      async connect() {
+        return {
+          async getPrimaryService() {
+            return {
+              async getCharacteristic(uuid) { return uuid.includes('ffe1') ? cmdChar : statusChar; },
+            };
+          },
+        };
+      },
+    },
+  };
+  const c = globalThis.BrewBLE.createController({
+    nav: {
+      userAgent: 'Mozilla/5.0 (iPhone) Bluefy',
+      bluetooth: {
+        setScreenDimEnabled() {},
+        async requestDevice(opts) { reqOpts = opts; return dev; },
+      },
+    },
+    sleep: async ms => (ms >= 20000 ? new Promise(() => {}) : undefined),
+  });
+  const name = await c.connect();
+  assert.equal(name, 'XBLOOM-TEST');
+  assert.equal(c.getState().connected, true);
+  assert.equal(reqOpts.acceptAllDevices, true);
+  assert.ok(calls.includes('wo') && calls.includes('wv'));
+});
