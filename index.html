@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-skin="studio">
+<html lang="ko" data-skin="coffee">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src https://client-api.xbloom.com; base-uri 'none'; form-action 'none'">
@@ -15,8 +15,42 @@
 /* Pretendard를 이 페이지의 글자만 남긴 글꼴. 다시 만드는 법은 README */
 @font-face{font-family:"Brew Sans";src:url("fonts/brew-sans.woff2") format("woff2");font-weight:45 920;font-display:swap}
 
-/* 디자인 스킨 시스템: studio(애플·구글·네이버 라이트) / forest(시그니처 크림·그린) / oled(야간 거치 다크) */
-:root, :root[data-skin="studio"]{
+/* 디자인 스킨 시스템: coffee(기본, 크레마·에스프레소·로스팅) / studio(애플·구글·네이버 라이트) / forest(시그니처 크림·그린) / oled(야간 거치 다크)
+   스킨마다 같은 토큰 이름을 모두 정한다. 표와 값은 DESIGN.md, 대조는 tests/design.test.js */
+/* 모든 스킨이 함께 쓰는 기본값. 스킨이 다시 정하면 그 값을 쓴다 */
+:root{--radius-xl:24px;--radius-lg:18px;--radius-md:12px;--tabs:64px}
+:root[data-skin="coffee"]{
+  color-scheme:light;
+  --bg:#f6efe4;
+  --surface:#fffaf2;
+  --surface-2:#efe4d4;
+  --surface-hover:#e7d9c5;
+  --glass:rgba(255,250,242,.86);
+  --ink:#2a1b14;
+  --soft:#6d5647;
+  --line:#e3d4bf;
+  --line-strong:#c9b59c;
+  --green:#6b3f26;
+  --green-soft:rgba(107,63,38,.11);
+  --on:#fffaf2;
+  --water:#2f86a6;
+  --water-soft:rgba(47,134,166,.14);
+  --compare:#c27a1d;
+  --warn:#b3261e;
+  --warn-soft:rgba(179,38,30,.10);
+  --band:#3b2418;
+  --band-ink:#f8efe2;
+  --band-soft:#dcc7b0;
+  --band-water:#8fd3ea;
+  --shadow-xs:0 1px 2px rgba(42,27,20,.05);
+  --shadow-sm:0 1px 2px rgba(42,27,20,.05);
+  --shadow-md:0 10px 28px rgba(42,27,20,.10);
+  --radius-xl:20px;
+  --radius-lg:14px;
+  --radius-md:10px;
+  --tabs:64px;
+}
+:root[data-skin="studio"]{
   color-scheme:light;
   --bg:#f4f5f7;
   --surface:#ffffff;
@@ -185,45 +219,17 @@ h1:focus-visible{outline:0}
 #q::placeholder{color:var(--soft);opacity:1}#q::-webkit-search-cancel-button{display:none}
 #q-clear{position:absolute;right:52px;top:6px;width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:var(--soft);font-size:20px;cursor:pointer}
 #search>button[type="submit"]{position:absolute;right:5px;top:5px;width:42px;height:42px;border:0;border-radius:50%;background:var(--green);color:var(--on);padding:9px;cursor:pointer;display:grid;place-items:center}
-#search svg,.quick svg{display:block;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#search svg{display:block;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 #found{position:absolute;inset:58px 0 auto;z-index:15;background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--radius-lg);padding:6px 0;box-shadow:var(--shadow-md);max-height:60vh;overflow:auto}
 #found a{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:46px;padding:8px 18px;color:var(--ink);text-decoration:none}
 #found a:hover,#found a:focus-visible{background:var(--surface-2);outline:0}
 #found small{display:block;font-size:12.5px;color:var(--soft)}#found a>small{flex:none}
-
-/* 빠른 실행 레일 + 상단 KPI 텔레메트리 스트립 */
-.quick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.quick a{display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:8px 10px;border-radius:var(--radius-md);background:var(--surface);border:1px solid var(--line);color:var(--ink);font-size:13.5px;font-weight:650;text-decoration:none;box-shadow:var(--shadow-xs);transition:transform .14s,border-color .15s,box-shadow .15s}
-.quick a:hover{transform:translateY(-1px);border-color:var(--line-strong);box-shadow:var(--shadow-sm)}
-.quick i{display:grid;place-items:center;color:var(--green);flex:none}
-
-.kpi-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-.kpi-card{display:flex;flex-direction:column;justify-content:space-between;gap:4px;padding:13px 15px;border-radius:var(--radius-lg);background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow-xs);text-decoration:none;color:var(--ink);transition:transform .14s,border-color .15s,box-shadow .15s}
-.kpi-card:hover{transform:translateY(-1px);border-color:var(--line-strong);box-shadow:var(--shadow-sm)}
-.kpi-label{font-size:12px;font-weight:650;color:var(--soft)}
-.kpi-value{font-size:18px;font-weight:800;letter-spacing:-.025em;line-height:1.2}
-.kpi-sub{font-size:12px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* 카드 블록 */
 .block{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-xl);padding:18px 20px;box-shadow:var(--shadow-sm)}
 .title{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:30px;flex-wrap:wrap}
 .see{flex:none;display:inline-flex;align-items:center;gap:4px;min-height:34px;font-size:13.5px;font-weight:650;color:var(--soft);text-decoration:none}
 .see::after{content:"";width:6px;height:6px;border:solid;border-width:1.8px 1.8px 0 0;transform:rotate(45deg)}
-
-/* 애플 스타일 히어로 대시보드 카드 */
-.hero-card{display:grid;gap:18px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-xl);overflow:hidden;box-shadow:var(--shadow-md);padding:20px}
-.hero-main{display:grid;gap:12px;align-content:start}
-.hero-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
-.hero-head h2{font-size:clamp(22px,4.8vw,28px);font-weight:800;letter-spacing:-.035em}
-.hero-tag{display:inline-block;margin-top:4px;padding:2px 10px;border-radius:999px;background:var(--surface-2);color:var(--soft);font-size:12.5px;font-weight:650}
-.hero-media{position:relative;border-radius:var(--radius-lg);overflow:hidden;background:var(--surface-2);min-height:190px;display:flex;flex-direction:column;justify-content:flex-end}
-.hero-media img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 45%;transition:transform .6s ease}
-.hero-media:hover img{transform:scale(1.02)}
-.hero-media::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 42%,rgba(10,16,13,.76) 100%)}
-.hero-caption{position:relative;z-index:2;padding:14px 16px;color:#f5f6f5;display:flex;justify-content:space-between;align-items:flex-end;gap:10px}
-.hero-caption strong{display:block;font-size:15px;font-weight:750}
-.hero-caption small{display:block;font-size:12.5px;color:rgba(245,246,245,.84)}
-.hero-caption .chip{background:rgba(16,24,20,.72);backdrop-filter:blur(12px);color:#fff;border-color:rgba(255,255,255,.22)}
 
 /* 입체 메트릭 타일 */
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:8px}
@@ -260,15 +266,7 @@ h1:focus-visible{outline:0}
 .cmp-legend i{display:inline-block;width:14px;height:3px;border-radius:2px;background:var(--water)}
 .cmp-legend i.cmp{background:var(--compare)}
 
-/* 레시피 목록 */
-.all{padding-bottom:10px}
-.all ul{margin-top:10px}
-.all li:last-child .recipe{border:0}
-.recipe{display:grid;grid-template-columns:minmax(0,1fr) 108px;gap:12px;align-items:center;width:100%;padding:12px 10px;border:0;border-bottom:1px solid var(--line);border-radius:var(--radius-md);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background-color .14s}
-.recipe:hover{background:var(--surface-2)}
-.recipe[aria-pressed="true"]{background:var(--water-soft)}
-.recipe strong{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:16px;line-height:1.3;letter-spacing:-.015em}
-.recipe .flow{height:38px}
+/* 작은 물줄기 */
 .flow{display:block;width:100%;overflow:visible}
 .flow path{fill:var(--water);fill-opacity:.18}
 .flow polyline{fill:none;stroke:var(--water);stroke-width:2.3;stroke-linejoin:round;vector-effect:non-scaling-stroke}
@@ -277,16 +275,8 @@ h1:focus-visible{outline:0}
 .state.verified,.state.saved,.state.unverified{color:var(--green)}
 .state.recheck,.state.problem{color:var(--warn)}
 
-/* 우측 사이드 카드 */
-.mine b{font-size:26px;line-height:1.2;color:var(--green)}
-.mine .btn{margin-top:12px}
-.meter{display:grid;grid-auto-flow:column;gap:5px;margin-top:10px}
-.meter i{height:7px;border-radius:4px;background:var(--surface-2)}.meter .on{background:var(--green)}
 .order{display:none}
 .order .pours{border-top:1px solid var(--line)}
-.shops ul{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}
-.shops li a{height:100%;display:grid;place-items:center;min-height:46px;padding:6px;border-radius:10px;background:var(--surface-2);color:var(--ink);font-size:13px;font-weight:650;line-height:1.25;text-align:center;text-decoration:none;transition:background .14s}
-.shops li a:hover{background:var(--green-soft);color:var(--green)}
 
 /* 상세 페이지 */
 .detail{display:grid;gap:20px;align-items:center}
@@ -353,7 +343,119 @@ h1:focus-visible{outline:0}
 .night-actions{display:flex;gap:10px;justify-content:center;margin-top:10px}
 .night-actions .btn{width:auto;min-height:44px;padding:8px 18px}
 
-/* 접기 / 폼 / 연결 / 원두 */
+/* 오늘의 한 잔: 레시피 색이 옅게 깔린 바탕에 서버 하나. 이 화면에서 가장 큰 것은 이것뿐이다 */
+.today,.live-field{--field:color-mix(in srgb,var(--tone) 15%,var(--bg));background:var(--field)}
+:root[data-skin="oled"] :is(.today,.live-field){--field:color-mix(in srgb,var(--tone) 12%,var(--bg))}
+.today .in{padding-top:calc(14px + env(safe-area-inset-top,0px));padding-bottom:22px}
+.today h1{font-size:15px;letter-spacing:-.02em;font-weight:750}
+.today-main{display:grid;grid-template-columns:42% minmax(0,1fr);gap:14px 16px;align-items:center;margin-top:12px}
+.today-cup{display:block;color:inherit}
+.today-text{display:grid;gap:8px;justify-items:start}
+.today-text h2{font-size:clamp(26px,7.6vw,34px);line-height:1.12;font-weight:850;letter-spacing:-.045em}
+.today-text p{font-size:15px;line-height:1.5}
+.today-act{grid-column:1/-1;display:flex;gap:8px}.today-act .btn{width:auto;flex:1}.today-act .main{flex:2}
+.today-act .subtle{background:transparent;border-color:color-mix(in srgb,var(--ink) 28%,transparent)}
+.bean-line{font-size:13.5px;font-weight:650;color:var(--ink);text-underline-offset:3px;min-height:32px;display:inline-flex;align-items:center;text-decoration-color:color-mix(in srgb,var(--ink) 35%,transparent)}
+.tuned{font-size:13.5px!important;color:inherit}.tuned .link{min-height:28px;color:inherit}
+
+/* 서버 그림. 층 하나가 푸어 하나 */
+.server{display:block;width:100%;height:auto;overflow:visible}
+.server .glass{fill:color-mix(in srgb,var(--surface) 72%,transparent)}
+.server .seam{stroke:rgba(255,255,255,.5);stroke-width:1.2;fill:none}
+.server .rim{fill:none;stroke:color-mix(in srgb,var(--ink) 62%,transparent);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.server .handle{stroke-width:7;stroke:color-mix(in srgb,var(--ink) 78%,transparent)}
+.server .collar{stroke:color-mix(in srgb,var(--ink) 78%,transparent);stroke-width:8}
+.server text{fill:#fff;font-size:15px;font-weight:750;text-anchor:middle}
+.server .ice rect{fill:rgba(255,255,255,.55);stroke:rgba(255,255,255,.9);stroke-width:1.5}
+.server .ghost{opacity:.13}
+.server [data-fill]{transition:transform .6s linear}
+
+/* 레시피 선반: 서버 높이가 실제 물량이다 */
+.shelf,.stream,.side{display:grid;gap:14px;align-content:start}
+.cups{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 8px}
+.cup{display:grid;gap:2px;align-content:start;justify-items:center;width:100%;height:100%;padding:12px 6px 10px;border:0;border-radius:var(--radius-lg);background:none;color:inherit;font:inherit;text-align:center;cursor:pointer}
+.cup .server{width:min(100%,112px);margin-bottom:6px}
+.cup strong{font-size:14.5px;line-height:1.3;letter-spacing:-.02em}
+.cup small{font-size:12.5px;color:var(--soft)}.cup small.warn{color:var(--warn)}
+.cup[aria-pressed="true"]{background:color-mix(in srgb,var(--tone) 17%,transparent)}
+@media(hover:hover){.cup:hover{background:color-mix(in srgb,var(--tone) 9%,transparent)}}
+
+/* 챙길 것과 최근 기록 */
+.todos ul{display:grid;gap:8px}
+.todos a{display:grid;gap:1px;padding:12px 16px;border-left:4px solid var(--compare);background:var(--surface);color:var(--ink);text-decoration:none;border-radius:0 var(--radius-md) var(--radius-md) 0}
+.todos small,.recent small,.brew small{color:var(--soft);font-size:13px;display:block}
+.recent li+li{border-top:1px solid var(--line)}
+.recent a{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:58px;padding:8px 0;color:var(--ink);text-decoration:none}
+.t{flex:none;font-size:13.5px;font-weight:700;color:var(--soft)}.t.good{color:var(--green)}
+
+.chip{font-family:inherit}.chip .dot{width:7px;height:7px;margin:0}
+.supply .btn-row{max-width:520px}
+.hub-2col{display:grid;gap:16px}.hub-2col>*{align-content:start}
+
+/* 실시간 추출 */
+.live-field{min-height:calc(100dvh - var(--tabs) - env(safe-area-inset-bottom,0px))}
+.live-grid{display:grid;gap:10px;padding-top:calc(16px + env(safe-area-inset-top,0px));padding-bottom:28px}
+.live-cup{position:relative;width:min(100%,250px);margin:auto}
+.live-num{position:absolute;left:0;width:87%;bottom:10%;display:flex;justify-content:center;align-items:baseline;gap:3px;color:#fff;font-weight:800;text-shadow:0 1px 10px rgba(0,0,0,.45)}
+.live-num strong{font-size:56px;line-height:1;letter-spacing:-.05em}.live-num span{font-size:20px}
+.live-side{display:grid;gap:12px;align-content:start}
+.live-side h1{font-size:clamp(28px,8vw,40px)}
+.live-side .soft{color:color-mix(in srgb,var(--ink) 78%,transparent)}
+.demo-note{font-size:13.5px;font-weight:650;padding:8px 12px;border:1.5px dashed color-mix(in srgb,var(--ink) 40%,transparent);border-radius:var(--radius-md)}
+.versus-box{height:120px;border-bottom:2px solid var(--line-strong)}
+.versus{display:block;width:100%;height:100%;overflow:visible}
+.versus .plan{fill:var(--water);fill-opacity:.17}
+.versus polyline{fill:none;stroke-width:3;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.versus .waterline{stroke:var(--water)}.versus .cupline{stroke:var(--tone,var(--green))}
+.versus-key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px}
+.versus-key span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px;background:var(--water)}
+.versus-key .k-plan::before{opacity:.28}.versus-key .k-cup::before{background:var(--tone,var(--green))}.versus-key .k-time{margin-left:auto;font-weight:750}.versus-key .k-time::before{display:none}
+.versus-key .k-good::before,.grind-line i.good{background:var(--green)}.versus-key .k-sour::before,.grind-line i.sour{background:var(--compare)}.versus-key .k-bitter::before,.grind-line i.bitter{background:var(--ink)}
+.steps{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
+.steps li{display:grid;padding-top:7px;border-top:4px solid color-mix(in srgb,var(--ink) 18%,transparent);font-size:12px;line-height:1.35}
+.steps b{font-size:15px}.steps .past{border-color:var(--water);opacity:.75}.steps .now{border-color:var(--water);font-weight:650}
+.tastes{display:grid;grid-template-columns:repeat(5,1fr);gap:0;border:1.5px solid color-mix(in srgb,var(--ink) 30%,transparent);border-radius:var(--radius-md);overflow:hidden}
+.tastes button{border:0;border-left:1px solid color-mix(in srgb,var(--ink) 16%,transparent);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:650;line-height:1.3;min-height:58px;padding:6px 2px;cursor:pointer}
+.tastes button:first-child{border-left:0}
+.tastes [aria-pressed="true"]{background:var(--green);color:var(--on)}
+.tastes button:focus-visible{outline-offset:-4px}
+.advice{display:grid;gap:10px;font-weight:600}.advice .small{font-weight:400}
+
+/* 추출 기록 */
+.brews li+li{border-top:1px solid var(--line)}
+.brew-head{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:64px;padding:10px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.brew-side{text-align:right;flex:none}.brew-body{padding:4px 0 18px}
+.grind-map{display:grid;gap:18px;margin:14px 0}
+.grind-line{position:relative;height:52px;margin:8px 14px 22px;border-bottom:2px solid var(--line-strong)}
+.grind-line i{position:absolute;width:12px;height:12px;border-radius:50%;margin-left:-6px}
+.grind-line b{position:absolute;top:100%;transform:translateX(-50%);margin-top:5px;font-size:14px}
+.grind-line b::before{content:"";position:absolute;left:50%;top:-10px;width:2px;height:10px;background:var(--ink)}
+
+/* 원두 */
+.supply{display:grid;gap:10px;justify-items:start;padding:22px 20px;border-radius:var(--radius-xl);background:var(--surface-2)}
+.supply h2{font-size:clamp(24px,6.6vw,32px);letter-spacing:-.04em;font-weight:850;line-height:1.18}
+.supply .btn-row{width:100%}
+.supply.now h2,.supply.empty h2{color:var(--warn)}
+.supply-line{position:relative;width:100%;height:10px;margin-top:8px;border-radius:5px;background:linear-gradient(90deg,var(--green),color-mix(in srgb,var(--green) 18%,transparent))}
+.supply-line i{position:absolute;top:-5px;width:4px;height:20px;margin-left:-2px;border-radius:2px;background:var(--compare)}
+.supply-key{display:flex;justify-content:space-between;width:100%;font-size:13px;color:var(--soft)}
+.ask{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;padding:14px 16px;border-left:4px solid var(--compare);background:var(--surface);border-radius:0 var(--radius-md) var(--radius-md) 0}
+.sec{margin-bottom:10px}
+.bags{display:grid;gap:12px}
+.bag{display:grid;grid-template-columns:52px minmax(0,1fr);gap:16px;padding:16px;border-radius:var(--radius-lg);background:var(--surface);border:1px solid var(--line)}
+.bag.on{border:2px solid var(--green);padding:15px}
+.bag .stack>*+*{margin-top:7px}
+.bag-fill{position:relative;align-self:start;height:86px;border-radius:5px 5px 9px 9px;background:var(--surface-2);overflow:hidden;border:1.5px solid var(--line-strong)}
+.bag-fill i{position:absolute;inset:auto 0 0;background:var(--green)}
+.bag-fill::before{content:"";position:absolute;inset:0 0 auto;height:11px;background:var(--line-strong);z-index:1}
+.rebuy li,.shop-list li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid var(--line)}
+.rebuy li:last-child{border:0}.rebuy .btn,.shop-links .btn{flex:none;width:auto;white-space:nowrap}
+.shop-links{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;flex:none;max-width:60%}.shop-list{margin-bottom:18px}
+.pick{display:flex;flex-wrap:wrap;gap:6px}.pick-label{font-weight:650;font-size:14px;margin-bottom:6px}
+.pick button{border:1.5px solid var(--line-strong);border-radius:999px;background:transparent;color:var(--ink);font:inherit;font-size:14px;font-weight:600;min-height:40px;padding:6px 14px;cursor:pointer}
+.pick [aria-pressed="true"]{background:var(--green);border-color:var(--green);color:var(--on)}
+
+/* 접기 / 폼 / 연결 */
 details{border-bottom:1px solid var(--line)}
 summary{min-height:48px;display:flex;align-items:center;gap:12px;cursor:pointer;font-weight:650;list-style:none}summary::-webkit-details-marker{display:none}
 summary::after{content:"";flex:none;margin:-4px 4px 0 auto;width:8px;height:8px;border:solid var(--soft);border-width:0 2px 2px 0;transform:rotate(45deg)}[open]>summary::after{transform:rotate(225deg);margin-top:5px}
@@ -377,24 +479,6 @@ label{display:block;font-weight:650;font-size:14px;margin-bottom:5px}
 .files li{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:46px;padding:6px 0;flex-wrap:wrap}
 .more{margin-top:20px}
 
-/* 원두 디렉토리 (#bean-shops) */
-#bean-shops{padding-bottom:48px}
-.bs-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:16px}
-.bs-head p{color:var(--soft);font-size:14px;margin-top:2px}
-.bs-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.bs-filter{min-height:38px;padding:6px 14px;border:1.5px solid var(--line-strong);border-radius:999px;background:var(--surface);color:var(--ink);font:inherit;font-size:14px;width:200px}
-.bs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
-.bs-card{display:flex;flex-direction:column;justify-content:space-between;gap:12px;padding:16px 18px;border-radius:var(--radius-lg);background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow-xs)}
-.bs-kind{display:inline-block;font-size:12px;font-weight:700;color:var(--green);background:var(--green-soft);padding:2px 8px;border-radius:999px;margin-bottom:6px}
-.bs-info strong{display:block;font-size:16.5px;line-height:1.3}
-.bs-info p{color:var(--soft);font-size:13.5px;margin-top:4px}
-.bs-links{display:flex;flex-wrap:wrap;gap:8px}
-.bs-links a,.bs-foot a{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 14px;border:1.5px solid var(--green);border-radius:10px;font-size:13.5px;font-weight:650;text-decoration:none;white-space:nowrap}
-.bs-links a.bs-main{background:var(--green);color:var(--on)}
-.bs-links a:not(.bs-main){border-color:var(--line-strong);color:var(--soft)}
-.bs-foot{margin-top:18px}
-.bs-empty{padding:24px 0;text-align:center}
-
 /* 모바일 바텀 시트 & 알림 토스트 */
 #recipe-sheet{width:min(100%,540px);max-width:100%;max-height:88dvh;overflow:auto;margin:auto auto 0;padding:0;border:0;border-radius:22px 22px 0 0;background:var(--surface);color:var(--ink);box-shadow:var(--shadow-md)}
 #recipe-sheet::backdrop{background:rgba(10,16,13,.62);backdrop-filter:blur(4px)}
@@ -402,6 +486,45 @@ label{display:block;font-weight:650;font-size:14px;margin-bottom:5px}
 .sheet-body{display:grid;gap:12px}
 .sheet-body h2{padding-right:44px}.sheet-body .curve{height:130px}
 .sheet-close{position:absolute;right:12px;top:10px;width:40px;height:40px;border-radius:50%;font-family:inherit;font-size:22px;line-height:1;background:var(--surface-2);color:var(--ink);border:0;cursor:pointer;display:grid;place-items:center}
+/* 레시피마다 커피 색 하나: 로스팅 갈색, 콜드브루 청록, 커피체리 빨강, 캐러멜, 커피잎 초록, 베리 자주.
+   점·고른 줄 막대·시트 머리·상세 머리띠에만 쓴다. 물은 계속 --water */
+[data-tone="roast"]{--tone:#9a5a36;--tone-deep:#4a2a1b}
+[data-tone="cold"]{--tone:#2f7f9a;--tone-deep:#173a47}
+[data-tone="cherry"]{--tone:#b23b48;--tone-deep:#561a24}
+[data-tone="caramel"]{--tone:#c07a24;--tone-deep:#5a3708}
+[data-tone="leaf"]{--tone:#4f8240;--tone-deep:#223d20}
+[data-tone="berry"]{--tone:#8a4f94;--tone-deep:#3a2042}
+:root[data-skin="oled"] .band[data-tone]{--tone-deep:#0c1412}
+.dot{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;background:var(--tone,var(--green));margin-right:8px;vertical-align:.12em}
+:root[data-skin="coffee"] .band[data-tone]{background:var(--tone-deep)}
+#recipe-sheet[data-tone]{border-top:4px solid var(--tone)}
+.grabber{width:40px;height:5px;margin:8px auto 0;border-radius:3px;background:var(--line-strong);cursor:grab;touch-action:none}
+.sheet-head{touch-action:pan-x}
+
+/* 눌렀을 때 반응: 누른 것만 살짝 들어간다 */
+.cup,.seg-btn,#tabs .nav-item,.chip,.see{transition:transform .14s cubic-bezier(.32,.72,0,1),background-color .14s,color .14s}
+.cup:active,.seg-btn:active,.chip:active{transform:scale(.98)}
+#tabs .nav-item:active svg{transform:scale(.88)}
+#tabs .nav-item svg{transition:transform .14s}
+
+/* 시트는 아래에서 올라오고, 닫을 때 같은 길로 내려간다 */
+@keyframes sheet-up{from{transform:translateY(100%)}to{transform:none}}
+@keyframes sheet-down{from{transform:none}to{transform:translateY(100%)}}
+@keyframes fade-in{from{opacity:0}}
+@keyframes fade-out{to{opacity:0}}
+#recipe-sheet[open]{animation:sheet-up .32s cubic-bezier(.32,.72,0,1)}
+#recipe-sheet[open]::backdrop{animation:fade-in .32s ease}
+#recipe-sheet[data-phase="closing"]{animation:sheet-down .24s cubic-bezier(.32,.72,0,1) forwards}
+#recipe-sheet[data-phase="closing"]::backdrop{animation:fade-out .24s ease forwards}
+
+/* 알림 띠는 아래에서 떠오른다 */
+@keyframes toast-in{from{opacity:0;transform:translate(-50%,12px)}to{opacity:1;transform:translate(-50%,0)}}
+#notice:not(:empty){animation:toast-in .26s cubic-bezier(.32,.72,0,1)}
+
+/* 화면 전환: 앞 화면이 옅어지고 새 화면이 살짝 올라온다 */
+::view-transition-old(root){animation:fade-out .16s ease both}
+::view-transition-new(root){animation:fade-in .22s ease both}
+
 #notice:not(:empty){position:fixed;bottom:calc(var(--tabs) + env(safe-area-inset-bottom) + 12px);left:50%;transform:translateX(-50%);width:max-content;max-width:90%;padding:10px 18px;border-radius:999px;background:var(--ink);color:var(--bg);font-size:13.5px;font-weight:650;box-shadow:var(--shadow-md);z-index:60}
 
 /* 데스크톱 레이아웃 (860px+) */
@@ -415,15 +538,18 @@ label{display:block;font-weight:650;font-size:14px;margin-bottom:5px}
   #tabs [aria-current="page"]{background:var(--green-soft);color:var(--green)}
   #tabs .nav-tools{display:flex;align-items:center;gap:8px;margin-left:10px}
   .mobile-skin{display:none!important}
-  .btn{width:auto;min-width:140px}.do .btn,.mine .btn,.ai .btn{width:100%}
-  .portal{grid-template-columns:minmax(0,1fr) 364px;gap:16px;padding-top:22px;padding-bottom:56px}
-  .top-bar,.search-wrap,.kpi-strip,.hero-card{grid-column:1/-1}
-  .hero-card{grid-template-columns:minmax(0,1.28fr) minmax(300px,.9fr);padding:24px;gap:24px}
-  .hero-media{min-height:330px}
-  .all{grid-column:1;grid-row:5/8}
-  .mine{grid-column:2;grid-row:5}
-  .order{display:block;grid-column:2;grid-row:6}
-  .shops{grid-column:2;grid-row:7}
+  .btn{width:auto;min-width:140px}.btn.sm{min-width:0}.do .btn{width:100%}
+  .portal{grid-template-columns:minmax(0,1fr) 364px;gap:28px 32px;padding-top:28px;padding-bottom:56px}
+  .todos,.stream{grid-column:1/-1}
+  .todos ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px}
+  .order{display:block}
+  .today h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.today .top-bar{justify-content:flex-end}
+  .today .in{padding-top:28px;padding-bottom:36px}
+  .today-main{grid-template-columns:300px minmax(0,1fr);gap:8px 56px;align-items:center;max-width:860px;margin:auto}
+  .today-cup{grid-row:1/3}.today-text{align-self:end}.today-act{grid-column:2;align-self:start}.today-act .btn{flex:none}
+  .today-text h2{font-size:44px}
+  .cups{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .live-grid{grid-template-columns:minmax(300px,420px) minmax(0,1fr);gap:56px;align-items:center;min-height:calc(100dvh - 60px)}
   .detail{grid-template-columns:360px minmax(0,1fr);column-gap:44px}
   .detail .curve{height:230px}
   .body{grid-template-columns:340px minmax(0,1fr);gap:44px;padding-top:28px;align-items:start}
@@ -433,10 +559,7 @@ label{display:block;font-weight:650;font-size:14px;margin-bottom:5px}
   #notice:not(:empty){bottom:24px}
 }
 @media(max-width:859px){
-  .quick{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .kpi-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .hero-media{min-height:170px}
-  .form-row-2,.form-row-3{grid-template-columns:1fr}
+  .form-row-3{grid-template-columns:1fr}
   .nl-bar{flex-direction:column}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -450,10 +573,11 @@ label{display:block;font-weight:650;font-size:14px;margin-bottom:5px}
   <a class="nav-item" href="#ai" data-tab="ai"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8zM18.5 15.5v5M16 18h5"/></svg>AI</a>
   <a class="nav-item" href="#kiosk" data-tab="kiosk"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M8 21h8M12 18v3"/></svg>거치</a>
   <a class="nav-item" href="#beans" data-tab="beans"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="6" ry="8.5" transform="rotate(35 12 12)"/><path d="M16 5.5c-1 3.8-2.8 4-4 6.5s-3 3.2-4 6.5"/></svg>원두</a>
-  <a class="nav-item" href="#account" data-tab="connect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7L12 7M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7L12 17"/></svg>연결</a>
+  <a class="nav-item" href="#account" data-tab="connect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7L12 7M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7L12 17"/></svg>계정</a>
   <div class="nav-tools">
     <div class="seg" role="group" aria-label="디자인 스킨" data-skin-group>
-      <button type="button" class="seg-btn" data-set-skin="studio" aria-pressed="true">스튜디오</button>
+      <button type="button" class="seg-btn" data-set-skin="coffee" aria-pressed="true">커피</button>
+      <button type="button" class="seg-btn" data-set-skin="studio" aria-pressed="false">스튜디오</button>
       <button type="button" class="seg-btn" data-set-skin="forest" aria-pressed="false">포레스트</button>
       <button type="button" class="seg-btn" data-set-skin="oled" aria-pressed="false">OLED</button>
     </div>
@@ -461,17 +585,19 @@ label{display:block;font-weight:650;font-size:14px;margin-bottom:5px}
 </div></nav>
 <main>
   <div id="view"><noscript>JavaScript를 켜면 레시피를 볼 수 있어요.</noscript></div>
-  <section id="bean-shops" class="in" hidden></section>
 </main>
-<dialog id="recipe-sheet" aria-labelledby="sheet-title"><div class="sheet-inner"><button type="button" class="sheet-close" data-dismiss autofocus aria-label="닫기">×</button><div class="sheet-body"></div></div></dialog>
+<dialog id="recipe-sheet" aria-labelledby="sheet-title"><div class="grabber" aria-hidden="true"></div><div class="sheet-inner"><button type="button" class="sheet-close" data-dismiss autofocus aria-label="닫기">×</button><div class="sheet-body"></div></div></dialog>
 <div id="night-overlay" hidden></div>
 <div role="status" id="notice"></div>
-<script type="application/json" id="data">{"colab": "https://colab.research.google.com/drive/1xogYWfn1fF6bSJJwExMHJbukMTh4ZDvP", "zip": "xBloom_Studio_6종.zip", "recipes": [{"slug": "via-hot", "title": "VIA HOT Sweet", "tag": "HOT", "water": 240, "notes": [], "config": {"theName": "VIA HOT · Sweet", "dose": 16, "grandWater": 15, "grinderSize": 58, "rpm": 80, "cupType": 2, "adaptedModel": 1, "isEnableBypassWater": 2, "bypassVolume": 0, "isSetGrinderSize": 1, "pourList": [{"theName": "Bloom", "volume": 40, "temperature": 93, "flowRate": 3.5, "pattern": 3, "pausing": 35, "isEnableVibrationBefore": 1, "isEnableVibrationAfter": 2}, {"theName": "Pour1", "volume": 100, "temperature": 93, "flowRate": 3.5, "pattern": 3, "pausing": 30, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour2", "volume": 100, "temperature": 93, "flowRate": 3.5, "pattern": 2, "pausing": 0, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}]}, "fingerprint": "70e8d8f1596b8473"}, {"slug": "via-ice", "title": "VIA ICE Sweet", "tag": "ICE", "water": 160, "ice": 80, "notes": ["서버에 얼음 80g을 미리 담아 주세요. 얼음은 추출수 160ml에 포함되지 않아요."], "config": {"theName": "VIA ICE · Sweet", "dose": 16, "grandWater": 10, "grinderSize": 58, "rpm": 80, "cupType": 2, "adaptedModel": 1, "isEnableBypassWater": 2, "bypassVolume": 0, "isSetGrinderSize": 1, "pourList": [{"theName": "Bloom", "volume": 40, "temperature": 93, "flowRate": 3.5, "pattern": 3, "pausing": 35, "isEnableVibrationBefore": 1, "isEnableVibrationAfter": 2}, {"theName": "Pour1", "volume": 40, "temperature": 93, "flowRate": 3.5, "pattern": 3, "pausing": 30, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour2", "volume": 40, "temperature": 93, "flowRate": 3.5, "pattern": 3, "pausing": 25, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour3", "volume": 40, "temperature": 93, "flowRate": 3.5, "pattern": 2, "pausing": 0, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}]}, "fingerprint": "155432b9861241b7"}, {"slug": "5876", "title": "김승백 5876", "tag": "259ml 조정안", "water": 259, "notes": ["2차 스월링은 푸어 후 진동으로 옮겼어요. 진동 시간까지 같지는 않을 수 있어요."], "config": {"theName": "김승백 · 5876 (259ml)", "dose": 14, "grandWater": 18.5, "grinderSize": 65, "rpm": 120, "cupType": 2, "adaptedModel": 1, "isEnableBypassWater": 2, "bypassVolume": 0, "isSetGrinderSize": 1, "pourList": [{"theName": "Bloom", "volume": 50, "temperature": 94, "flowRate": 3, "pattern": 3, "pausing": 18, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour1", "volume": 80, "temperature": 94, "flowRate": 3.5, "pattern": 3, "pausing": 12, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 1}, {"theName": "Pour2", "volume": 70, "temperature": 94, "flowRate": 3.5, "pattern": 3, "pausing": 15, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour3", "volume": 59, "temperature": 94, "flowRate": 3, "pattern": 3, "pausing": 0, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}]}, "original": {"water": 260, "reason": "원본은 14g에 260ml라 비율이 18.5714…로 나누어떨어지지 않아요. 마지막 푸어를 60ml에서 59ml로 줄여 비율을 18.5로 맞췄어요.", "config": {"theName": "김승백 · 5876", "dose": 14, "grandWater": 18.571428571428573, "grinderSize": 65, "rpm": 120, "cupType": 2, "adaptedModel": 1, "isEnableBypassWater": 2, "bypassVolume": 0, "isSetGrinderSize": 1, "pourList": [{"theName": "Bloom", "volume": 50, "temperature": 94, "flowRate": 3, "pattern": 3, "pausing": 18, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour1", "volume": 80, "temperature": 94, "flowRate": 3.5, "pattern": 3, "pausing": 12, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 1}, {"theName": "Pour2", "volume": 70, "temperature": 94, "flowRate": 3.5, "pattern": 3, "pausing": 15, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour3", "volume": 60, "temperature": 94, "flowRate": 3, "pattern": 3, "pausing": 0, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}]}, "fingerprint": "aabeeb1e5739b4a0"}, "fingerprint": "3e90116ecf056572"}, {"slug": "round-one", "title": "김승백 타도, 김동민 세팅", "tag": "라운드 1", "water": 225, "notes": [], "config": {"theName": "김승백 타도 · 김동민 세팅", "dose": 15, "grandWater": 15, "grinderSize": 65, "rpm": 120, "cupType": 2, "adaptedModel": 1, "isEnableBypassWater": 2, "bypassVolume": 0, "isSetGrinderSize": 1, "pourList": [{"theName": "Bloom", "volume": 60, "temperature": 92, "flowRate": 3.5, "pattern": 3, "pausing": 18, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour1", "volume": 60, "temperature": 91, "flowRate": 3.5, "pattern": 3, "pausing": 18, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour2", "volume": 60, "temperature": 90, "flowRate": 3.5, "pattern": 3, "pausing": 18, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour3", "volume": 45, "temperature": 89, "flowRate": 3, "pattern": 1, "pausing": 0, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}]}, "fingerprint": "fe86ae650f6485d9"}, {"slug": "4446", "title": "김동민 4446", "tag": "기본형", "water": 180, "notes": ["변형: 첫 Pause를 45~50초로 늘리고, 추출 후 온수 30ml를 더해요. 등록되는 값은 기본형이에요."], "config": {"theName": "김동민 · 4446", "dose": 12, "grandWater": 15, "grinderSize": 66, "rpm": 120, "cupType": 2, "adaptedModel": 1, "isEnableBypassWater": 2, "bypassVolume": 0, "isSetGrinderSize": 1, "pourList": [{"theName": "Bloom", "volume": 40, "temperature": 92, "flowRate": 3, "pattern": 3, "pausing": 22, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour1", "volume": 40, "temperature": 92, "flowRate": 3, "pattern": 3, "pausing": 22, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour2", "volume": 40, "temperature": 92, "flowRate": 3, "pattern": 3, "pausing": 22, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour3", "volume": 60, "temperature": 92, "flowRate": 3, "pattern": 1, "pausing": 0, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}]}, "fingerprint": "f3202a28a9fbb017"}, {"slug": "round-two", "title": "동민님 레시피, 김승백 세팅", "tag": "라운드 2", "water": 180, "notes": ["변형: 라이트 로스팅이나 게이샤는 분쇄도 67로 맞춰요. 등록되는 값은 66이에요."], "config": {"theName": "동민님 레시피 · 김승백 세팅", "dose": 12, "grandWater": 15, "grinderSize": 66, "rpm": 120, "cupType": 2, "adaptedModel": 1, "isEnableBypassWater": 2, "bypassVolume": 0, "isSetGrinderSize": 1, "pourList": [{"theName": "Bloom", "volume": 40, "temperature": 92, "flowRate": 3.5, "pattern": 3, "pausing": 23, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour1", "volume": 40, "temperature": 92, "flowRate": 3.5, "pattern": 3, "pausing": 23, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour2", "volume": 40, "temperature": 92, "flowRate": 3.5, "pattern": 3, "pausing": 23, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour3", "volume": 60, "temperature": 92, "flowRate": 3.5, "pattern": 1, "pausing": 0, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}]}, "fingerprint": "d399bad8cc22386f"}]}</script>
+<script type="application/json" id="data">{"colab": "https://colab.research.google.com/drive/1xogYWfn1fF6bSJJwExMHJbukMTh4ZDvP", "zip": "xBloom_Studio_6종.zip", "recipes": [{"slug": "via-hot", "tone": "roast", "title": "VIA HOT Sweet", "tag": "HOT", "water": 240, "notes": [], "config": {"theName": "VIA HOT · Sweet", "dose": 16, "grandWater": 15, "grinderSize": 58, "rpm": 80, "cupType": 2, "adaptedModel": 1, "isEnableBypassWater": 2, "bypassVolume": 0, "isSetGrinderSize": 1, "pourList": [{"theName": "Bloom", "volume": 40, "temperature": 93, "flowRate": 3.5, "pattern": 3, "pausing": 35, "isEnableVibrationBefore": 1, "isEnableVibrationAfter": 2}, {"theName": "Pour1", "volume": 100, "temperature": 93, "flowRate": 3.5, "pattern": 3, "pausing": 30, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour2", "volume": 100, "temperature": 93, "flowRate": 3.5, "pattern": 2, "pausing": 0, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}]}, "fingerprint": "70e8d8f1596b8473"}, {"slug": "via-ice", "tone": "cold", "title": "VIA ICE Sweet", "tag": "ICE", "water": 160, "ice": 80, "notes": ["서버에 얼음 80g을 미리 담아 주세요. 얼음은 추출수 160ml에 포함되지 않아요."], "config": {"theName": "VIA ICE · Sweet", "dose": 16, "grandWater": 10, "grinderSize": 58, "rpm": 80, "cupType": 2, "adaptedModel": 1, "isEnableBypassWater": 2, "bypassVolume": 0, "isSetGrinderSize": 1, "pourList": [{"theName": "Bloom", "volume": 40, "temperature": 93, "flowRate": 3.5, "pattern": 3, "pausing": 35, "isEnableVibrationBefore": 1, "isEnableVibrationAfter": 2}, {"theName": "Pour1", "volume": 40, "temperature": 93, "flowRate": 3.5, "pattern": 3, "pausing": 30, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour2", "volume": 40, "temperature": 93, "flowRate": 3.5, "pattern": 3, "pausing": 25, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour3", "volume": 40, "temperature": 93, "flowRate": 3.5, "pattern": 2, "pausing": 0, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}]}, "fingerprint": "155432b9861241b7"}, {"slug": "5876", "tone": "cherry", "title": "김승백 5876", "tag": "259ml 조정안", "water": 259, "notes": ["2차 스월링은 푸어 후 진동으로 옮겼어요. 진동 시간까지 같지는 않을 수 있어요."], "config": {"theName": "김승백 · 5876 (259ml)", "dose": 14, "grandWater": 18.5, "grinderSize": 65, "rpm": 120, "cupType": 2, "adaptedModel": 1, "isEnableBypassWater": 2, "bypassVolume": 0, "isSetGrinderSize": 1, "pourList": [{"theName": "Bloom", "volume": 50, "temperature": 94, "flowRate": 3, "pattern": 3, "pausing": 18, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour1", "volume": 80, "temperature": 94, "flowRate": 3.5, "pattern": 3, "pausing": 12, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 1}, {"theName": "Pour2", "volume": 70, "temperature": 94, "flowRate": 3.5, "pattern": 3, "pausing": 15, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour3", "volume": 59, "temperature": 94, "flowRate": 3, "pattern": 3, "pausing": 0, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}]}, "original": {"water": 260, "reason": "원본은 14g에 260ml라 비율이 18.5714…로 나누어떨어지지 않아요. 마지막 푸어를 60ml에서 59ml로 줄여 비율을 18.5로 맞췄어요.", "config": {"theName": "김승백 · 5876", "dose": 14, "grandWater": 18.571428571428573, "grinderSize": 65, "rpm": 120, "cupType": 2, "adaptedModel": 1, "isEnableBypassWater": 2, "bypassVolume": 0, "isSetGrinderSize": 1, "pourList": [{"theName": "Bloom", "volume": 50, "temperature": 94, "flowRate": 3, "pattern": 3, "pausing": 18, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour1", "volume": 80, "temperature": 94, "flowRate": 3.5, "pattern": 3, "pausing": 12, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 1}, {"theName": "Pour2", "volume": 70, "temperature": 94, "flowRate": 3.5, "pattern": 3, "pausing": 15, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour3", "volume": 60, "temperature": 94, "flowRate": 3, "pattern": 3, "pausing": 0, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}]}, "fingerprint": "aabeeb1e5739b4a0"}, "fingerprint": "3e90116ecf056572"}, {"slug": "round-one", "tone": "caramel", "title": "김승백 타도, 김동민 세팅", "tag": "라운드 1", "water": 225, "notes": [], "config": {"theName": "김승백 타도 · 김동민 세팅", "dose": 15, "grandWater": 15, "grinderSize": 65, "rpm": 120, "cupType": 2, "adaptedModel": 1, "isEnableBypassWater": 2, "bypassVolume": 0, "isSetGrinderSize": 1, "pourList": [{"theName": "Bloom", "volume": 60, "temperature": 92, "flowRate": 3.5, "pattern": 3, "pausing": 18, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour1", "volume": 60, "temperature": 91, "flowRate": 3.5, "pattern": 3, "pausing": 18, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour2", "volume": 60, "temperature": 90, "flowRate": 3.5, "pattern": 3, "pausing": 18, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour3", "volume": 45, "temperature": 89, "flowRate": 3, "pattern": 1, "pausing": 0, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}]}, "fingerprint": "fe86ae650f6485d9"}, {"slug": "4446", "tone": "leaf", "title": "김동민 4446", "tag": "기본형", "water": 180, "notes": ["변형: 첫 Pause를 45~50초로 늘리고, 추출 후 온수 30ml를 더해요. 등록되는 값은 기본형이에요."], "config": {"theName": "김동민 · 4446", "dose": 12, "grandWater": 15, "grinderSize": 66, "rpm": 120, "cupType": 2, "adaptedModel": 1, "isEnableBypassWater": 2, "bypassVolume": 0, "isSetGrinderSize": 1, "pourList": [{"theName": "Bloom", "volume": 40, "temperature": 92, "flowRate": 3, "pattern": 3, "pausing": 22, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour1", "volume": 40, "temperature": 92, "flowRate": 3, "pattern": 3, "pausing": 22, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour2", "volume": 40, "temperature": 92, "flowRate": 3, "pattern": 3, "pausing": 22, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour3", "volume": 60, "temperature": 92, "flowRate": 3, "pattern": 1, "pausing": 0, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}]}, "fingerprint": "f3202a28a9fbb017"}, {"slug": "round-two", "tone": "berry", "title": "동민님 레시피, 김승백 세팅", "tag": "라운드 2", "water": 180, "notes": ["변형: 라이트 로스팅이나 게이샤는 분쇄도 67로 맞춰요. 등록되는 값은 66이에요."], "config": {"theName": "동민님 레시피 · 김승백 세팅", "dose": 12, "grandWater": 15, "grinderSize": 66, "rpm": 120, "cupType": 2, "adaptedModel": 1, "isEnableBypassWater": 2, "bypassVolume": 0, "isSetGrinderSize": 1, "pourList": [{"theName": "Bloom", "volume": 40, "temperature": 92, "flowRate": 3.5, "pattern": 3, "pausing": 23, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour1", "volume": 40, "temperature": 92, "flowRate": 3.5, "pattern": 3, "pausing": 23, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour2", "volume": 40, "temperature": 92, "flowRate": 3.5, "pattern": 3, "pausing": 23, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"theName": "Pour3", "volume": 60, "temperature": 92, "flowRate": 3.5, "pattern": 1, "pausing": 0, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}]}, "fingerprint": "d399bad8cc22386f"}]}</script>
 <script src="logic.js"></script>
 <script src="ble.js"></script>
 <script src="ai.js"></script>
 <script src="account.js"></script>
+<script src="journal.js"></script>
+<script src="live.js"></script>
 <script src="beans.js"></script>
+<script src="screens.js"></script>
 <script src="schedule-link.js"></script>
 <script src="app.js"></script>
 </body>
