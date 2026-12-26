@@ -123,8 +123,10 @@ def main():
         })
     template = (ROOT / "src/brew-clock.html").read_text(encoding="utf-8")
     (DIST / "brew-clock.html").write_text(template.replace("__PROFILES__", json.dumps(profiles, ensure_ascii=False).replace("<", "\\u003c")), encoding="utf-8")
-    for name in ("logic.js", "app.js", "beans.js", "schedule-link.js", "account.js"):
+    for name in ("logic.js", "ble.js", "app.js", "beans.js", "schedule-link.js", "account.js"):
         shutil.copy(ROOT / "src" / name, DIST / name)
+    if (ROOT / "src/img").exists():
+        shutil.copytree(ROOT / "src/img", DIST / "img")
 
     shutil.copytree(ROOT / "src/fonts", DIST / "fonts", ignore=shutil.ignore_patterns("*.py", "glyphs.txt"))
     drawn = set((ROOT / "src/fonts/glyphs.txt").read_text(encoding="utf-8"))

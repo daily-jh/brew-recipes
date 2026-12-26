@@ -1,45 +1,47 @@
 # 지훈의 브루 레시피
 
-`src/ledger.py`가 유일한 원장이다. 값을 바꾸면 `python3 build.py`로 `dist/`(홈페이지, 개별 JSON, PC ZIP)와 `notebook/`(Colab)을 함께 다시 만든다. `dist/`와 `notebook/`은 직접 고치지 않는다.
+`src/ledger.py`가 유일한 원장이다. 값을 바꾸면 `python3 build.py`로 `dist/`(홈페이지, 개별 JSON, PC ZIP, 거치 예약 화면)와 `notebook/`(Colab)을 함께 다시 만든다. `dist/`와 `notebook/`은 직접 고치지 않는다.
 
 - 노트북을 다시 만들었다면 Google Drive에 새 파일로 올리고 `COLAB_URL`의 ID를 바꾼 뒤 다시 빌드한다(현재 `xBloom_레시피_등록_v2.ipynb`). 지문이 다르면 홈페이지가 결과를 받지 않는다.
 - `theName`은 계정의 기존 항목을 찾는 열쇠이므로 바꾸지 않는다.
-- 검사: `XBLOOM_CLI=<비공식 CLI 폴더> python3 -m unittest discover tests` 후 `node --test tests/*.test.js`
+- 검사: `node --test tests/*.test.js` 및 `python3 -m unittest tests/test_build.py` (비공식 CLI 전체 검사 시 `XBLOOM_CLI=<비공식 CLI 폴더> python3 -m unittest discover tests`)
 
-## 계정 연동
+## 주요 화면과 디자인 스킨
 
-`src/account.js`가 브라우저에서 xBloom 서버로 직접 로그인하고 등록한다(비공식 CLI와 같은 요청). 비밀번호와 세션은 저장하지 않는다. 비밀번호를 입력받는 페이지이므로 `index.html`의 CSP를 유지하고 외부 스크립트를 넣지 않는다. 판정 규칙은 Colab용 `src/register.py`와 같게 유지한다.
+- **3종 디자인 스킨**: 상단 바 또는 거치 화면에서 `스튜디오`(애플·구글·네이버 스타일 라이트), `포레스트`(시그니처 크림·딥그린), `OLED`(야간 거치용 딥블랙) 스킨을 전환할 수 있으며 `localStorage`(`brew-skin`)에 저장된다.
+- **주요 경로**:
+  - `#` — 프로 대시보드(인페이지 검색 필터, 선택 레시피 히어로, 2종 레시피 물줄기 오버레이 비교, 내 xBloom 진행률, 푸어 순서, 원두 바로가기)
+  - `#<slug>` — 레시피 상세(용량 스케일러 `×0.75 / ×1.0 / ×1.25`, BLE 바로 추출, 예약 이동, 2종 비교, 추출 확인)
+  - `#schedule` — 아이폰 단독 예약 추출 허브(Bluefy 야간 거치 자동 예약, iOS 단축어 `bluefy://` 1탭 자동화, 기존 PC bleUI 2.5.0 연동)
+  - `#kiosk` — 거치식 대시보드 v2(`xBloom-bleUI 2.5.0` 구조 차용: 빠른 추출 3슬롯, 온수 `40–95°C`, 실시간 저울·영점, 1탭 비상 정지, 야간 OLED 시계 대기 화면)
+  - `#beans` — AI 레시피 생성 및 로스터리 필터/검색 디렉토리
+  - `#account` / `#connect` — xBloom 계정 직접 연동 및 Colab/JSON 결과 연결
 
-## 화면
+## 아이폰 단독 자동화 (PC · 서버 없이)
 
-- 색은 뜻 하나씩만 맡는다: 파랑은 물, 녹색은 누를 수 있는 것과 정상, 주황은 확인 필요.
-- 첫 화면은 검색, 바로가기, 마지막으로 고른 레시피, 목록, 계정, 원두 칸으로 나눈다. 검색 대상과 바로가기는 `app.js`의 `INDEX`와 `SHORTCUTS`. 주소는 `#<slug>` 상세, `#account` 계정 연동, `#connect` 결과 연결, `#beans` 원두, `#schedule` 고른 레시피의 예약 칸.
+`src/ble.js`가 xBloom Studio BLE 프로토콜(`0000e0ff-3c17-d293-8e48-14fe2e4da212`, `FFE1`/`FFE2`, CRC-16/KERMIT)을 브라우저에서 직접 구현한다.
+
+1. **Bluefy 야간 거치 완전 자동**: 아이폰 무료 앱 **Bluefy – Web BLE Browser**에서 홈페이지를 열고 `#schedule`에서 xBloom Studio를 연결한 뒤 시각·레시피·준비 체크리스트를 확인해 예약을 시작한다. `Bluefy`의 화면 꺼짐 방지 기능과 야간 OLED 시계 화면으로 대기하다가 **T-30초** 연결·물/원두 상태 점검 후 정각에 자동 추출한다.
+2. **iOS 단축어 1탭 자동화**: 취침 중 화면을 꺼 두고 싶다면 `#schedule`의 **iOS 단축어 1탭** 탭에서 `bluefy://open?url=...` 주소를 복사해 아이폰 `단축어 → 자동화 → 특정 시간 → URL 열기`에 등록한다.
+3. **기존 PC bleUI 2.5.0 예약 (선택)**: 머신 옆에 PC가 켜져 있다면 `#schedule`의 **PC bleUI 2.5.0** 탭에서 `brew-clock.html`을 내려받아 `bleUI`의 `static/`에 넣고 LAN 주소(`192.168.x.x:8000`)로 연동할 수 있다.
+
+## 계정 연동 및 보안
+
+`src/account.js`가 브라우저에서 xBloom 서버(`https://client-api.xbloom.com`)로 직접 로그인하고 등록한다. 비밀번호와 세션은 저장하지 않으며 `src/index.html`의 Strict CSP(`default-src 'none'; script-src 'self'; connect-src https://client-api.xbloom.com`)와 외부 스크립트 배제 원칙을 유지한다.
 
 ## 글꼴
 
 `src/fonts/brew-sans.woff2`는 [Pretendard](https://github.com/orioncactus/pretendard) 1.3.9(OFL-1.1)에서 이 페이지에 쓰는 글자만 남긴 것이다. 새 글자를 쓰면 빌드가 멈추고 빠진 글자를 알려 준다. `pip install fonttools brotli` 후 npm `pretendard`의 `PretendardVariable.woff2`로 다시 만든다.
 
-`python3 src/fonts/subset.py <PretendardVariable.woff2>`
+```bash
+python3 src/fonts/subset.py <PretendardVariable.woff2>
+```
 
-## 배포
+## CI/CD 및 배포
 
-커밋한 뒤 `./publish.sh`를 실행하면 `dist/`가 `gh-pages` 브랜치로 올라가고 https://daily-jh.github.io/brew-recipes/ 에 반영된다.
-
-## dist/recipes.json
-
-레시피 배열. 항목마다 `slug`, `title`(화면 이름), `tag`, `water`(총 추출수 ml), `ice`(서버에 담는 얼음 g, 있을 때만), `notes`, `fingerprint`(설정 지문), `config`, 선택적으로 `original`(조정 전 이력, 등록에 쓰지 않음).
-
-`config`는 CLI 입력 형식이다. `dose` g, `grandWater`는 비율의 뒤 숫자, `grinderSize`, `rpm`, `cupType` 2=Omni, `pourList[]`는 `volume` ml, `temperature` °C, `flowRate` ml/s, `pattern` 1 중앙/2 원형/3 나선, `pausing` 해당 푸어가 끝난 뒤 쉬는 초, `isEnableVibrationBefore/After` 1 켬/2 끔.
+- `.github/workflows/ci-deploy.yml`: PR과 `main` 푸시마다 JS/Python 테스트와 `python3 build.py`를 자동 실행하고, `main` 반영 시 `dist/`를 GitHub Pages로 자동 배포한다.
+- 수동 배포가 필요할 때는 기존 `./publish.sh`도 그대로 사용할 수 있다.
 
 ## 브라우저 저장소
 
-`brew-links`(예전 값, 읽기만 함), `brew-links-v2`(링크와 검증 상태), `brew-extracted`(머신 추출 확인), `brew-last`(마지막으로 고른 레시피).
-
-### bleUI 2.5.0으로 1회 예약 추출
-
-1. 머신 근처의 Bluetooth 지원 PC에서 [bleUI 2.5.0](https://github.com/ennemate/xBloom-bleUI/releases/tag/v2.5.0)을 실행하고 대시보드에서 머신을 연결합니다.
-2. 브루 레시피의 **예약 추출 → 처음 연결하기**에서 PC에 `brew-clock.html`을 받아 bleUI 설치 경로의 `static`에 넣습니다. 레시피 원장이 바뀌면 파일도 교체합니다.
-3. 같은 Wi-Fi의 아이폰에서 레시피를 고르고 PC 주소(예: `192.168.0.10:8000`)를 입력합니다. 선택한 레시피와 예약 날짜·시각을 확인하고 원두·물·필터·컵을 준비한 뒤 **한 번 예약**을 누릅니다. 현재 시각이 지난 시간은 다음 날로 표시됩니다.
-4. PC에 저장된 다음 예약을 거치 화면에서 조회하거나 취소할 수 있습니다. 웹 화면을 닫아도 PC의 bleUI 프로세스가 예약을 실행합니다. PC의 절전 모드를 끄고 기기 전원을 유지하세요. 진행 상황과 정지는 bleUI 대시보드에서 확인합니다.
-
-홈페이지는 로컬 예약 화면으로 이동하며 레시피 식별자만 넘깁니다. 로컬 화면에 포함된 6종 프로필은 빌드 시 원장에서 생성합니다. bleUI의 단일 예약 슬롯을 사용하며 이미 활성화된 예약은 먼저 보여줍니다. bleUI 2.5.0의 예약 API는 조건부 저장을 지원하지 않으므로 여러 기기에서 동시에 예약을 편집하면 마지막 저장이 적용될 수 있습니다.
+`brew-links`(예전 값, 읽기만 함), `brew-links-v2`(링크와 검증 상태), `brew-extracted`(머신 추출 확인), `brew-last`(마지막으로 고른 레시피), `brew-skin`(디자인 스킨), `brew-kiosk-pins`(거치 빠른 추출 3슬롯), `brew-ble-log`(BLE 실행 기록).

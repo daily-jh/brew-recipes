@@ -188,16 +188,23 @@
     function loginForm() {
       const email = h('input', { type: 'email', id: 'xb-email', name: 'username', autocomplete: 'username', required: true, className: 'field' });
       const password = h('input', { type: 'password', id: 'xb-password', name: 'password', autocomplete: 'current-password', required: true, className: 'field' });
-      const form = h('form', {},
+      const alertBox = h('p', { className: 'warn', role: 'alert' }, message);
+      const form = h('form', { noValidate: true },
         h('label', { htmlFor: 'xb-email' }, 'xBloom 이메일'), email,
         h('label', { htmlFor: 'xb-password' }, 'xBloom 비밀번호'), password,
-        h('p', { className: 'warn', role: 'alert' }, message),
+        alertBox,
         h('button', { className: 'btn main', disabled: Boolean(busy) }, busy || '로그인하고 계정 확인'),
         h('p', { className: 'small soft note' }, '이 기기에서 xBloom 서버로 바로 로그인해요. 비밀번호와 로그인 정보는 저장하지 않아 페이지를 닫으면 사라져요. xBloom 공식 페이지는 아니에요.'));
       form.onsubmit = e => {
         e.preventDefault();
         if (busy) return;
         const id = email.value.trim(), secret = password.value;
+        if (!id || !secret) {
+          message = 'xBloom 이메일과 비밀번호를 모두 입력해 주세요.';
+          alertBox.textContent = message;
+          (!id ? email : password).focus();
+          return;
+        }
         password.value = '';
         run('확인하는 중', async () => {
           try { session = await login(id, secret); } catch (error) {
