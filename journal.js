@@ -124,6 +124,143 @@
     return brews.slice(0, KEEP_BREWS).map((b, i) => i < KEEP_TRACES || !b.trace ? b : { ...b, trace: null });
   }
 
+  // ---- 봉투 글자 읽기: AI가 준 JSON이나, 아이폰 사진에서 길게 눌러 복사한 봉투 글자 ----
+  const pad = n => String(n).padStart(2, '0');
+  const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const bagPrompt = () => ['첨부한 원두 봉투 사진을 읽고 아래 JSON 하나만 코드블록으로 답해 주세요.', '사진에 없는 값은 빈 문자열로 두고 짐작하지 마세요. 날짜는 로스팅한 날만 넣고 소비기한은 넣지 마세요.', '```json',
+    JSON.stringify({ name: '원두 이름', shop: '로스터리', grams: 200, roastedOn: 'YYYY-MM-DD', roast: ROASTS.join(' | '), process: PROCESSES.join(' | '), price: '' }, null, 2), '```'].join('\n');
+
+  function readDate(t, now) {
+    const make = (y, m, d) => { const x = new Date(y, m - 1, d); return x.getMonth() === m - 1 && x.getDate() === +d ? x : null; };
+    let m = /(20\d\d|\b\d\d)\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/.exec(t);
+    let d = m && make(m[1].length === 2 ? 2000 + +m[1] : +m[1], +m[2], +m[3]);
+    if (!m && (m = /\b(20\d\d)(\d\d)(\d\d)\b/.exec(t))) d = make(+m[1], +m[2], +m[3]);
+    if (!m && (m = /(\d{1,2})\s*[./월]\s*(\d{1,2})/.exec(t))) { d = make(new Date(now).getFullYear(), +m[1], +m[2]); if (d && d.getTime() > now) d.setFullYear(d.getFullYear() - 1); }
+    return d && d.getTime() <= now ? iso(d) : ''; // 앞날이면 볶은 날이 아니라 소비기한이다
+  }
+  function readRoast(t) {
+    if (/미디엄\s*[-~]?\s*라이트|라이트\s*[-~]?\s*미디엄|약\s*중\s*배전|medium[\s-]*light|light[\s-]*medium/i.test(t)) return '미디엄-라이트';
+    if (/미디엄\s*[-~]?\s*다크|중\s*강\s*배전|medium[\s-]*dark/i.test(t)) return '미디엄-다크';
+    if (/라이트|약\s*배전|light/i.test(t)) return '라이트';
+    if (/다크|강\s*배전|dark/i.test(t)) return '다크';
+    return /미디엄|중\s*배전|medium/i.test(t) ? '미디엄' : '';
+  }
+  function readProcess(t) {
+    if (/디카페인|decaf/i.test(t)) return '디카페인';
+    if (/무산소|애너로빅|anaerobic|carbonic/i.test(t)) return '무산소 발효';
+    if (/허니|honey/i.test(t)) return '허니';
+    if (/내추럴|내츄럴|natural/i.test(t)) return '내추럴';
+    if (/워시드|수세|washed/i.test(t)) return '워시드';
+    return /블렌드|blend/i.test(t) ? '블렌드' : '';
+  }
+  // 읽은 값만 돌려준다. 못 읽은 칸은 넣지 않아 사용자가 적은 값을 지우지 않는다.
+  function parseBag(raw, shops, now) {
+    const t = String(raw || '').trim(), out = {}, put = (k, v) => { if (v) out[k] = v; };
+    if (!t) return out;
+    let data = null;
+    const from = t.indexOf('{'), to = t.lastIndexOf('}');
+    if (from >= 0 && to > from) { try { data = JSON.parse(t.slice(from, to + 1)); } catch {} }
+    const grams = v => { const n = Math.round(Number(v)); return n >= 10 && n <= 5000 ? n : 0; };
+    if (data && !Array.isArray(data)) {
+      put('name', text(data.name, 60)); put('shop', text(data.shop, 40)); put('grams', grams(String(data.grams).replace(/[^\d.]/g, '')));
+      put('roastedOn', readDate(String(data.roastedOn || ''), now)); put('roast', readRoast(String(data.roast || ''))); put('process', readProcess(String(data.process || '')));
+      put('price', num(String(data.price || '').replace(/[^\d]/g, ''), 0, 1000000));
+      return out;
+    }
+    const lines = t.split(/\n+/).map(l => l.trim()).filter(Boolean);
+    const kg = /(\d+(?:\.\d+)?)\s*kg\b/i.exec(t), g = /(\d{2,4})\s*(?:g|그램)(?![a-z])/i.exec(t);
+    put('grams', grams(kg ? kg[1] * 1000 : g && g[1]));
+    const label = lines.findIndex(l => /로스팅|볶은|제조|배전\s*일|roast(?:ed)?\s*(?:on|date)/i.test(l));
+    if (label >= 0) put('roastedOn', readDate(lines[label], now) || readDate(lines[label + 1] || '', now));
+    put('roast', readRoast(lines.filter((_, i) => i !== label).join(' '))); put('process', readProcess(t));
+    const flat = v => v.toLowerCase().replace(/\s+/g, ''), shop = shops.find(n => flat(t).includes(flat(n)));
+    put('shop', shop);
+    const name = lines.find(l => /에티오피아|콜롬비아|케냐|과테말라|코스타리카|파나마|브라질|온두라스|르완다|엘살바도르|인도네시아|페루|볼리비아|부룬디|니카라과|ethiopia|colombia|kenya|guatemala|costa rica|panama|brazil|honduras|rwanda|salvador|indonesia|peru|bolivia|burundi|블렌드|blend/i.test(l) && l.length <= 60);
+    put('name', name);
+    return out;
+  }
+
+  // ---- 물줄기 진단: 잰 값은 늘 보여 주고, 판단은 같은 레시피의 지난 두 잔 이상과 견줄 때만 한다 ----
+  function measure(b) {
+    if (!b.trace || b.status !== 'done') return null;
+    const done = b.trace.find(p => p[1] !== null && p[1] >= b.water * 0.97), cups = b.trace.filter(p => p[2] !== null);
+    if (!done || !cups.length) return null;
+    const peak = Math.max(...cups.map(p => p[2])), end = cups.find(p => p[2] >= peak - 1);
+    if (peak < b.dose * 0.5) return null;
+    return { drain: Math.max(0, end[0] - done[0]), pourEnd: done[0], kept: Math.max(0, b.water - (b.cup || peak)) };
+  }
+  const middle = list => { const v = [...list].sort((a, b) => a - b), m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+  function diagnose(brew, brews) {
+    const now = measure(brew);
+    if (!now) return null;
+    const past = brews.filter(b => b.id !== brew.id && b.slug === brew.slug && b.water === brew.water && Date.parse(b.at) < Date.parse(brew.at)).map(b => ({ b, m: measure(b) })).filter(x => x.m);
+    const same = past.filter(x => x.b.beanId === brew.beanId), base = same.length >= 2 ? same : past;
+    if (base.length < 2) return { ...now, need: 2 - base.length, notes: [] };
+    const usual = middle(base.map(x => x.m.drain)), end = middle(base.map(x => x.m.pourEnd)), kept = middle(base.map(x => x.m.kept)), notes = [];
+    const slower = Math.round(now.drain - usual), late = Math.round(now.pourEnd - end), extra = Math.round(now.kept - kept);
+    if (slower >= Math.max(8, usual * 0.3)) notes.push({ key: 'slow', by: slower });
+    if (-slower >= Math.max(8, usual * 0.3)) notes.push({ key: 'fast', by: -slower });
+    if (late >= 10) notes.push({ key: 'late', by: late });
+    if (extra >= Math.max(10, brew.dose * 0.7)) notes.push({ key: 'kept', by: extra });
+    return { ...now, usual: Math.round(usual), count: base.length, notes };
+  }
+
+  // ---- 한 달 결산. month 는 'YYYY-MM' ----
+  const monthOf = at => iso(new Date(at)).slice(0, 7);
+  function month(beans, brews, key) {
+    const mine = brews.filter(b => monthOf(b.at) === key), days = {};
+    for (const b of mine) { const d = new Date(b.at).getDate(); (days[d] = days[d] || []).push(b); }
+    const top = pick => {
+      const m = new Map();
+      for (const b of mine) { const k = pick(b); if (k) { const v = m.get(k) || { key: k, cups: 0, good: 0, brew: b }; v.cups++; if (b.taste === 0) v.good++; m.set(k, v); } }
+      return [...m.values()].sort((a, b) => b.good - a.good || b.cups - a.cups)[0] || null;
+    };
+    const costs = mine.map(b => { const x = beans.find(y => y.id === b.beanId); return x && x.price > 0 && x.grams > 0 ? x.price / x.grams * b.dose : null; }).filter(v => v !== null);
+    const bought = beans.filter(b => monthOf(b.boughtAt) === key);
+    const [y, m] = key.split('-').map(Number);
+    return {
+      key, cups: mine.length, grams: Math.round(mine.reduce((n, b) => n + b.dose, 0)), good: mine.filter(b => b.taste === 0).length, rated: mine.filter(b => b.taste !== null).length,
+      spent: bought.reduce((n, b) => n + b.price, 0), bags: bought.length, unpriced: bought.filter(b => !b.price).length,
+      drunk: Math.round(costs.reduce((n, v) => n + v, 0)), priced: costs.length,
+      bean: top(b => b.beanName), recipe: top(b => b.title), days, first: new Date(y, m - 1, 1).getDay(), length: new Date(y, m, 0).getDate(),
+    };
+  }
+
+  // ---- 오늘의 추천. 점수에 가장 크게 보탠 까닭을 함께 돌려준다 ----
+  function recommend({ recipes, bean, brews, now }) {
+    const at = new Date(now), hour = at.getHours(), mon = at.getMonth() + 1;
+    const scored = recipes.map((r, i) => {
+      const why = [], add = (n, key) => { score += n; if (n > 0 && key) why.push({ n, key }); };
+      let score = -i * 0.01;
+      const mine = brews.filter(b => b.slug === r.slug), here = mine.filter(b => bean && b.beanId === bean.id && b.taste !== null);
+      const last = here[0], tuned = bean && bean.grinds[r.slug];
+      if (last && last.taste === 0) add(3, 'liked');
+      else if (last && tuned && tuned !== last.grind) add(3.5, 'retry');
+      else if (last) add(-1);
+      else if (mine.some(b => b.taste === 0)) add(1.5, 'likedBefore');
+      if (!mine.length) add(1, 'new');
+      else {
+        const days = Math.round((dayStart(now) - dayStart(Date.parse(mine[0].at))) / DAY);
+        if (days === 0) add(-2.5); else if (days >= 7) add(1.2, 'longAgo');
+      }
+      if (r.ice) { if (mon >= 6 && mon <= 9) add(2, 'summer'); else if (mon === 12 || mon <= 2) add(-2); }
+      if (hour >= 15 || hour < 4) add(Math.max(0, 16 - r.config.dose) * 0.5, 'late');
+      if (bean && bean.left < r.config.dose) score -= 100;
+      return { slug: r.slug, score, why: why.sort((a, b) => b.n - a.n).map(w => w.key).slice(0, 2) };
+    }).sort((a, b) => b.score - a.score);
+    return scored[0] && scored[0].score > -50 ? scored[0] : null;
+  }
+
+  // ---- 맛 대결 ----
+  function standings(duels) {
+    const table = new Map(), row = (slug, title) => table.get(slug) || table.set(slug, { slug, title, win: 0, draw: 0, lose: 0 }).get(slug);
+    for (const d of duels) {
+      const [x, y] = d.votes, a = row(d.a, d.aTitle), b = row(d.b, d.bTitle);
+      if (x === y) { a.draw++; b.draw++; } else { (x > y ? a : b).win++; (x > y ? b : a).lose++; }
+    }
+    return [...table.values()].sort((a, b) => b.win - a.win || a.lose - b.lose);
+  }
+
   const num = (v, lo, hi) => Number.isFinite(Number(v)) && v !== '' && v !== null ? clamp(Number(v), lo, hi) : 0;
   const text = (v, n) => String(v === undefined || v === null ? '' : v).trim().slice(0, n);
   const link = v => { try { const u = new URL(String(v)); return u.protocol === 'https:' ? u.href.slice(0, 500) : ''; } catch { return ''; } };
@@ -148,12 +285,17 @@
       id: text(b.id, 40), at: isoOr(b.at, new Date(0).toISOString()), slug: text(b.slug, 80), title: text(b.title, 80), tone: text(b.tone, 12),
       beanId: text(b.beanId, 40), beanName: text(b.beanName, 60), dose: num(b.dose, 0, 40), grind: num(b.grind, 0, 80), water: num(b.water, 0, 2000),
       cup: b.cup === null || b.cup === undefined ? null : num(b.cup, 0, 2000), seconds: num(b.seconds, 0, 7200), planned: num(b.planned, 0, 7200),
-      status: ['done', 'stopped', 'lost'].includes(b.status) ? b.status : 'lost', taste, again: b.again === true, trace,
+      status: ['done', 'stopped', 'lost'].includes(b.status) ? b.status : 'lost', taste, again: b.again === true, duel: text(b.duel, 40), trace,
     };
   }
 
+  const makeDuel = (d, at) => ({
+    id: text(d.id, 40), at: isoOr(d.at, at), a: text(d.a, 80), b: text(d.b, 80), aTitle: text(d.aTitle, 80), bTitle: text(d.bTitle, 80),
+    votes: [0, 1].map(i => Math.round(num(d.votes && d.votes[i], 0, 99))),
+  });
+
   // Safari와 Bluefy는 저장 공간이 서로 다르다. 옮길 때 쓰는 글자이고, 합칠 때 있던 것은 지우지 않는다.
-  const exportText = data => JSON.stringify({ format: 'jh-brew-journal', version: 1, beans: data.beans, brews: data.brews });
+  const exportText = data => JSON.stringify({ format: 'jh-brew-journal', version: 1, beans: data.beans, brews: data.brews, duels: data.duels || [] });
   function merge(data, raw, at) {
     let input;
     try { input = JSON.parse(String(raw).trim()); } catch { throw new Error('기록을 읽지 못했어요. 처음부터 끝까지 복사했는지 확인해 주세요.'); }
@@ -163,7 +305,9 @@
     const newBrews = input.brews.filter(b => b && b.id && b.slug && !knownBrews.has(b.id)).map(makeBrew);
     // 이미 있는 봉투에 저쪽 기기의 잔이 더해지면 그만큼 남은 양도 준다.
     const beans = data.beans.map(b => ({ ...b, left: Math.max(0, Math.round((b.left - newBrews.filter(x => x.beanId === b.id).reduce((n, x) => n + x.dose, 0)) * 10) / 10) }));
+    const had = data.duels || [], newDuels = (Array.isArray(input.duels) ? input.duels : []).filter(d => d && d.id && d.a && d.b && !had.some(x => x.id === d.id)).map(d => makeDuel(d, at));
     return {
+      duels: [...had, ...newDuels].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
       beans: [...beans, ...newBeans], brews: trim([...data.brews, ...newBrews].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))),
       addedBeans: newBeans.length, addedBrews: newBrews.length,
     };
@@ -171,6 +315,7 @@
 
   root.BrewJournal = {
     DAY, ROASTS, PROCESSES, TASTES, tasteLabel, restDays, freshness, pace, supply, cupPrice, rank, favorite, nextGrind,
-    overhead, startFor, trim, makeBean, makeBrew, exportText, merge,
+    overhead, startFor, trim, makeBean, makeBrew, makeDuel, exportText, merge,
+    bagPrompt, parseBag, measure, diagnose, monthOf, month, recommend, standings,
   };
 })(globalThis);
