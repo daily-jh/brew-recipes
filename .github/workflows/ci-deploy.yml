@@ -40,6 +40,11 @@ jobs:
       - name: Build static site
         run: python3 build.py
 
+      - name: Check that committed dist/ and notebook/ match the source
+        run: |
+          git add -A dist notebook
+          git diff --cached --exit-code --stat
+
       - name: Publish dist/ to gh-pages branch
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |

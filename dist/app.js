@@ -9,7 +9,9 @@
   const preview = document.documentElement.hasAttribute('data-preview');
 
   const KEY = 'brew-links-v2', LEGACY = 'brew-links', BREWED = 'brew-extracted', LAST = 'brew-last';
-  const SKIN_KEY = 'brew-skin', PINS_KEY = 'brew-kiosk-pins', LOG_KEY = 'brew-ble-log', CUSTOM_KEY = 'brew-custom-recipes';
+  const SKIN_KEY = 'brew-skin', PINS_KEY = 'brew-kiosk-pins', LOG_KEY = 'brew-ble-log', CUSTOM_KEY = 'brew-custom-recipes', SCHED_KEY = 'brew-schedule';
+  const REPEAT = { once: '1회 예약', daily: '매일 반복', weekdays: '평일 반복' };
+  const whenText = ts => new Date(ts).toLocaleString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit' });
   const PATTERN = { 1: '중앙', 2: '원형', 3: '나선' };
   const STATE = {
     none: '등록 전', verified: '연결됨 · 값 일치', unverified: '연결됨 · 설정 미검증',
@@ -43,6 +45,7 @@
   let schedSlug = findRecipe(last)?.slug || coreRecipes[0].slug;
   let schedTime = '07:00';
   let schedRepeat = 'once';
+  let schedDays = 0;
   let hotTemp = 92;
   let hotVol = 150;
   let nightMode = false;
@@ -371,7 +374,7 @@
     const notice = document.getElementById('notice');
     notice.textContent = message;
     clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => { notice.textContent = ''; }, 4200);
+    if (!message.endsWith('…')) noticeTimer = setTimeout(() => { notice.textContent = ''; }, 4200); // 진행 중 안내는 결과가 나올 때까지 둔다
   }
 
   function pick(slug) {
@@ -457,9 +460,17 @@
       </div>`;
   }
 
-  function aiStudioPage(params) {
-    if (params.tab && ['create', 'import', 'dialin'].includes(params.tab)) aiTab = params.tab;
-    if (params.dial && findRecipe(params.dial)) { aiTab = 'dialin'; dialSlug = params.dial; dialResult = AI.dialInRecipe(findRecipe(dialSlug), dialTaste); }
+  // 주소에 붙은 값은 화면을 옮길 때 한 번만 읽는다. 다시 그릴 때마다 읽으면 사용자가 고른 값이 되돌아간다.
+  function readParams() {
+    const { name, params } = parseRoute();
+    if (name === 'ai') {
+      if (['create', 'import', 'dialin'].includes(params.tab)) aiTab = params.tab;
+      if (findRecipe(params.dial)) { aiTab = 'dialin'; dialSlug = params.dial; dialResult = AI.dialInRecipe(findRecipe(dialSlug), dialTaste); }
+    }
+    if (name === 'schedule' && findRecipe(params.recipe)) schedSlug = params.recipe;
+  }
+
+  function aiStudioPage() {
     const recipes = allRecipes();
     const promptText = AI.buildBeanPrompt(aiBean);
     const dialBase = findRecipe(dialSlug) || recipes[0];
@@ -471,9 +482,9 @@
       </div></header>
       <div class="in hub-grid">
         <div class="seg" role="tablist" aria-label="AI 기능 선택">
-          <button type="button" class="seg-btn" data-ai-tab="create" aria-pressed="${aiTab === 'create'}">원두 → AI 레시피</button>
-          <button type="button" class="seg-btn" data-ai-tab="import" aria-pressed="${aiTab === 'import'}">공유 링크 · AI 결과 가져오기</button>
-          <button type="button" class="seg-btn" data-ai-tab="dialin" aria-pressed="${aiTab === 'dialin'}">맛 피드백 즉시 조정</button>
+          <button type="button" class="seg-btn" data-ai-tab="create" aria-pressed="${aiTab === 'create'}">원두로 만들기</button>
+          <button type="button" class="seg-btn" data-ai-tab="import" aria-pressed="${aiTab === 'import'}">가져오기</button>
+          <button type="button" class="seg-btn" data-ai-tab="dialin" aria-pressed="${aiTab === 'dialin'}">맛 조정</button>
         </div>
 
         ${aiTab === 'create' ? `
@@ -577,9 +588,11 @@
       </div>`;
   }
 
+  const schedTarget = () => BLE.nextScheduleTimestamp(schedTime, new Date(), { days: schedDays, weekdays: schedRepeat === 'weekdays' });
+  const schedWhen = () => { const ts = schedTarget(); return ts ? `${whenText(ts)}에 추출을 시작해요` : '시각을 골라 주세요'; };
+
   function schedulePage(params) {
     const recipes = allRecipes();
-    if (params.recipe && findRecipe(params.recipe)) schedSlug = params.recipe;
     const r = findRecipe(schedSlug) || recipes[0];
     const env = BLE.detectEnvironment();
     const active = bleState.schedule;
@@ -637,7 +650,10 @@
               ${active ? `<section class="countdown-hero" aria-label="진행 중인 예약">
                 <span class="small" style="color:var(--band-soft)">${active.phase === 'precheck' ? 'T-30초 연결 · 물/원두 점검 중' : active.phase === 'starting' ? '추출 명령 전송 중' : '야간 거치 예약 대기 중'}</span>
                 <strong class="countdown-clock" id="sched-countdown">${BLE.formatCountdown(active.targetTs - Date.now())}</strong>
-                <p>${esc(active.time)} · <strong>${esc(active.title)}</strong> (${active.repeat === 'daily' ? '매일 반복' : '1회 예약'})</p>
+                <p>${esc(active.time)} · <strong>${esc(active.title)}</strong> (${REPEAT[active.repeat]})</p>
+                <p class="small" style="color:var(--band-soft)">${esc(whenText(active.targetTs))}</p>
+                ${active.ready ? '' : `<p><b>준비 확인이 필요해요.</b> 물, 새 필터, 원두${active.ice ? `, 얼음 ${active.ice}g` : ''}을 채우고 눌러 주세요. 확인이 없으면 추출하지 않아요.</p>
+                <button type="button" class="btn main" style="background:var(--band-water);border-color:var(--band-water);color:#0b1a20" data-sched-ready>준비를 마쳤어요</button>`}
                 <div class="btn-row">
                   <button type="button" class="btn main" style="background:#fff;border-color:#fff;color:#111" data-open-night>야간 OLED 시계 화면</button>
                   <button type="button" class="btn danger" data-sched-cancel>예약 취소</button>
@@ -654,13 +670,17 @@
                   </div>
                   <div class="form-row-2">
                     <div><label for="sched-time">추출 시각</label><input class="field" id="sched-time" type="time" required value="${esc(schedTime)}"></div>
-                    <div><label for="sched-repeat">반복</label><select id="sched-repeat"><option value="once" ${schedRepeat === 'once' ? 'selected' : ''}>한 번만 실행</option><option value="daily" ${schedRepeat === 'daily' ? 'selected' : ''}>매일 같은 시각</option></select></div>
+                    <div><label for="sched-repeat">반복</label><select id="sched-repeat"><option value="once" ${schedRepeat === 'once' ? 'selected' : ''}>한 번만 실행</option><option value="daily" ${schedRepeat === 'daily' ? 'selected' : ''}>매일 같은 시각</option><option value="weekdays" ${schedRepeat === 'weekdays' ? 'selected' : ''}>평일 같은 시각</option></select></div>
+                    <div><label for="sched-days">시작 날짜</label><select id="sched-days">${['가장 빠른 시각', '내일', '모레'].map((t, i) => `<option value="${i}" ${schedDays === i ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
                   </div>
+                  <p id="sched-when" class="note">${esc(schedWhen())}</p>
                   <div class="checklist" aria-label="추출 전 준비 체크리스트">
                     <label class="check"><input type="checkbox" required> 물탱크에 충분한 물을 채웠어요</label>
                     <label class="check"><input type="checkbox" required> 그라인더 호퍼에 원두 ${r.config.dose}g을 넣었어요</label>
                     <label class="check"><input type="checkbox" required> 필터·드리퍼·서버${r.ice ? `(얼음 ${r.ice}g)` : ''}를 올려두었어요</label>
+                    <label class="check"><input type="checkbox" required> 아이폰을 충전기에 꽂고 자동 잠금을 ‘안 함’으로 바꿨어요</label>
                   </div>
+                  <p class="small soft">자동 잠금은 설정 → 디스플레이 및 밝기에 있어요. Bluefy를 닫거나 화면을 끄면 예약이 실행되지 않아요. 반복 예약도 추출할 때마다 준비 확인을 다시 받아요.</p>
                   <div class="btn-row">
                     <button type="submit" class="btn main">예약 시작 · 야간 거치 켜기</button>
                     <button type="button" class="btn subtle" data-ble-brew="${r.slug}">지금 바로 추출</button>
@@ -690,7 +710,7 @@
             ` : `
               <section class="block stack">
                 <div class="title"><h2>PC bleUI 2.5.0 로컬 예약</h2><span class="small soft">같은 Wi-Fi LAN</span></div>
-                <p class="small soft">머신 옆에 PC가 켜져 있다면 기존 PR #4의 <code>bleUI 2.5.0</code> 로컬 예약 데몬과 그대로 연동할 수 있어요.</p>
+                <p class="small soft">머신 옆에 PC가 켜져 있다면 <code>bleUI 2.5.0</code>의 예약 기능과 그대로 연동할 수 있어요.</p>
                 <div>
                   <label for="bleui-recipe">연동할 레시피</label>
                   <select id="bleui-recipe">${coreRecipes.map(x => `<option value="${x.slug}" ${x.slug === r.slug ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select>
@@ -705,8 +725,8 @@
               <div class="title"><h2>머신 상태 요약</h2><a class="see" href="#kiosk">거치 모드</a></div>
               <dl class="facts">
                 <div><dt>BLE 연결</dt><dd>${bleState.connected ? '연결됨' : '미연결'}</dd></div>
-                <div><dt>머신 상태</dt><dd>${esc(bleState.telemetry ? bleState.telemetry.stateLabel : '확인 전')}</dd></div>
-                <div><dt>저울</dt><dd>${bleState.telemetry && bleState.telemetry.weightGrams !== null ? `${bleState.telemetry.weightGrams.toFixed(1)}g` : '--'}</dd></div>
+                <div><dt>머신 상태</dt><dd data-live="state">${esc(bleState.telemetry ? bleState.telemetry.stateLabel : '확인 전')}</dd></div>
+                <div><dt>저울</dt><dd data-live="weight">${bleState.telemetry && bleState.telemetry.weightGrams !== null ? `${bleState.telemetry.weightGrams.toFixed(1)}g` : '--'}</dd></div>
               </dl>
               <p class="small soft">실제 머신이 연결되기 전에는 미연결 상태가 그대로 표시됩니다. 연결 후 물 부족(0x0C)·원두 없음(0x0F) 상태도 자동 감지해요.</p>
             </section>
@@ -739,7 +759,7 @@
           </div>
           <div class="status-banner-actions">
             ${bleState.connected
-              ? `<span class="chip ok"><span class="dot"></span>${esc(st ? st.stateLabel : '연결됨')}</span>`
+              ? `<span class="chip ok"><span class="dot"></span><span data-live="state">${esc(st ? st.stateLabel : '연결됨')}</span></span>`
               : `<button type="button" class="btn main sm" data-ble-connect>${bleState.connecting ? '연결 중…' : 'BLE 연결'}</button>`}
             <button type="button" class="btn subtle sm" style="background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.22)" data-open-night>야간 시계 화면</button>
             <button type="button" class="btn danger sm" data-ble-stop>비상 정지</button>
@@ -876,24 +896,26 @@
   function renderNight() {
     nightOverlay.hidden = !nightMode;
     if (!nightMode) return;
-    const now = new Date();
-    const hhmm = now.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
-    const dateStr = now.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' });
-    const sched = bleState.schedule;
-    const driftX = ((now.getMinutes() % 5) - 2) * 4;
-    const driftY = ((Math.floor(now.getSeconds() / 20) % 3) - 1) * 4;
-    nightOverlay.innerHTML = `<div class="night-inner" style="transform:translate(${driftX}px,${driftY}px)">
-      <div class="night-date">${esc(dateStr)}</div>
-      <div class="night-clock">${esc(hhmm)}</div>
-      <div class="night-status">
-        <span>${bleState.connected ? `BLE 연결됨 · ${esc(bleState.telemetry ? bleState.telemetry.stateLabel : '대기 중')}` : 'BLE 미연결 (추출 전 연결 필요)'}</span>
-        ${sched ? `<strong>${esc(sched.time)} · ${esc(sched.title)}</strong><span>남은 시간 ${esc(BLE.formatCountdown(sched.targetTs - Date.now()))}</span>` : '<span>활성 예약 없음 · 시계 대기 중</span>'}
-      </div>
-      <div class="night-actions">
-        <button type="button" class="btn subtle" style="background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.2)" data-close-night>대시보드로 돌아가기</button>
-        ${bleState.connected ? '<button type="button" class="btn danger" data-ble-stop>비상 정지</button>' : ''}
-      </div>
-    </div>`;
+    // 한 번만 만들고 글자만 바꾼다. 매초 다시 만들면 비상 정지를 누르는 순간 버튼이 사라질 수 있다.
+    if (!nightOverlay.firstChild) {
+      nightOverlay.innerHTML = `<div class="night-inner">
+        <div class="night-date"></div><div class="night-clock"></div>
+        <div class="night-status"><span id="night-ble"></span><strong id="night-sched"></strong><span id="night-left"></span></div>
+        <div class="night-actions">
+          <button type="button" class="btn subtle" style="background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.2)" data-close-night>대시보드로 돌아가기</button>
+          <button type="button" class="btn danger" id="night-stop" data-ble-stop>비상 정지</button>
+        </div></div>`;
+    }
+    const now = new Date(), sched = bleState.schedule;
+    const set = (selector, text) => { const n = nightOverlay.querySelector(selector); if (n.textContent !== text) n.textContent = text; };
+    set('.night-date', now.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' }));
+    set('.night-clock', now.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false }));
+    set('#night-ble', bleState.connected ? `BLE 연결됨 · ${bleState.telemetry ? bleState.telemetry.stateLabel : '대기 중'}` : 'BLE 미연결 (추출 전 연결 필요)');
+    set('#night-sched', sched ? `${sched.time} · ${sched.title}` : '');
+    set('#night-left', !sched ? '활성 예약 없음 · 시계 대기 중' : sched.ready ? `남은 시간 ${BLE.formatCountdown(sched.targetTs - Date.now())}` : '준비 확인이 필요해요. 예약 화면에서 확인해 주세요');
+    document.getElementById('night-stop').hidden = !bleState.connected;
+    const driftX = ((now.getMinutes() % 5) - 2) * 4, driftY = ((now.getMinutes() % 3) - 1) * 4;
+    nightOverlay.firstElementChild.style.transform = `translate(${driftX}px,${driftY}px)`;
   }
 
   function render() {
@@ -916,7 +938,7 @@
     } else if (r) {
       view.innerHTML = detail(r);
     } else if (name === 'ai') {
-      view.innerHTML = aiStudioPage(params);
+      view.innerHTML = aiStudioPage();
     } else if (name === 'schedule') {
       view.innerHTML = schedulePage(params);
       const legacyMount = document.getElementById('schedule-legacy-mount');
@@ -965,23 +987,29 @@
 
   ble.subscribe(snap => {
     const prevConn = bleState.connected;
-    const prevSched = bleState.schedule && bleState.schedule.phase;
+    const schedKey = s => s && `${s.phase} ${s.ready} ${s.targetTs}`;
+    const prevSched = schedKey(bleState.schedule);
     bleState = snap;
-    const chip = document.getElementById('ble-status-chip');
-    if (chip) chip.innerHTML = bleBadgeHtml();
-    const sChip = document.getElementById('sched-ble-chip');
-    if (sChip) sChip.innerHTML = bleBadgeHtml();
+    // 저울 값은 1초에 여러 번 온다. 바뀐 글자만 고쳐야 누르던 버튼이 사라지지 않는다.
+    const badge = bleBadgeHtml();
+    for (const id of ['ble-status-chip', 'sched-ble-chip']) {
+      const chip = document.getElementById(id);
+      if (chip && chip.dataset.html !== badge) { chip.innerHTML = badge; chip.dataset.html = badge; }
+    }
+    const t = snap.telemetry, grams = t && t.weightGrams !== null ? t.weightGrams.toFixed(1) : null;
+    const live = { state: t ? t.stateLabel : snap.connected ? '연결됨' : '확인 전', weight: grams === null ? '--' : `${grams}g` };
+    for (const el of document.querySelectorAll('[data-live]')) el.textContent = live[el.dataset.live];
     const kw = document.getElementById('kiosk-weight');
-    if (kw) kw.textContent = snap.telemetry && snap.telemetry.weightGrams !== null ? `${snap.telemetry.weightGrams.toFixed(1)} g` : '--.- g';
+    if (kw) kw.textContent = grams === null ? '--.- g' : `${grams} g`;
     if (nightMode) renderNight();
-    if (prevConn !== snap.connected || prevSched !== (snap.schedule && snap.schedule.phase)) {
+    if (prevConn !== snap.connected || prevSched !== schedKey(snap.schedule)) {
       const { name } = parseRoute();
       if (name === 'schedule' || name === 'kiosk') render();
     }
   });
 
   const fail = (message, id = 'error') => { const e = document.getElementById(id); if (e) { e.textContent = message; e.scrollIntoView({ block: 'center' }); } };
-  const show = () => { render(); scrollTo(0, 0); const h1 = view.querySelector('h1'); if (h1) h1.focus({ preventScroll: true }); };
+  const show = () => { readParams(); render(); scrollTo(0, 0); const h1 = view.querySelector('h1'); if (h1) h1.focus({ preventScroll: true }); };
   function finish(store, items) { links = store; report = items; write(KEY, links); show(); }
   function apply(text, id) {
     try { const outRes = importText(coreRecipes, links, text, nowIso()); finish(outRes.store, outRes.items); } catch (e) { fail(e.message, id); }
@@ -1018,6 +1046,8 @@
     }
   }
 
+  const UNCONFIRMED = '시작 명령은 보냈지만 머신의 답이 없어요. 머신을 확인해 주세요';
+
   async function handleBleBrew(slug) {
     const base = findRecipe(slug);
     if (!base) return;
@@ -1025,9 +1055,9 @@
     try {
       if (!bleState.connected) await ble.connect();
       notify(`${target.title} 레시피를 머신으로 보내고 있어요…`);
-      await ble.sendBrew(target.config);
-      addLog('brew', `${target.title} 추출 시작 (${target.water}ml)`);
-      notify(`${target.title} 추출을 시작했어요`);
+      const { confirmed } = await ble.sendBrew(target.config);
+      addLog('brew', `${target.title} 추출 ${confirmed ? '시작' : '명령 전송, 시작 여부 미확인'} (${target.water}ml)`);
+      notify(confirmed ? `${target.title} 추출을 시작했어요` : UNCONFIRMED);
     } catch (err) {
       addLog('error', `${target.title} 실패: ${err.message}`);
       notify(err.message || '추출 시작에 실패했어요');
@@ -1040,7 +1070,7 @@
     if (e.target.closest('[data-ble-connect]')) { await handleBleConnect(); return; }
     if (e.target.closest('[data-ble-stop]')) {
       try { await ble.emergencyStop(); addLog('stop', '비상 정지 명령 전송'); notify('비상 정지 명령을 보냈어요'); }
-      catch (err) { notify(err.message || '정지 명령을 보내지 못했어요'); }
+      catch (err) { addLog('error', '비상 정지 명령 전달 실패'); notify(err.message || '정지 명령을 보내지 못했어요'); }
       return;
     }
     if (e.target.closest('[data-ble-tare]')) {
@@ -1055,7 +1085,8 @@
     if (brewBtn) { if (sheet.open) sheet.close(); await handleBleBrew(brewBtn.dataset.bleBrew); return; }
     if (e.target.closest('[data-open-night]')) { nightMode = true; ble.keepAwake(true); renderNight(); return; }
     if (e.target.closest('[data-close-night]')) { nightMode = false; if (!bleState.schedule) ble.keepAwake(false); renderNight(); return; }
-    if (e.target.closest('[data-sched-cancel]')) { ble.stopSchedule(); addLog('cancel', '예약 추출 취소됨'); notify('예약을 취소했어요'); render(); return; }
+    if (e.target.closest('[data-sched-cancel]')) { const stopping = ble.stopSchedule(); addLog('cancel', '예약 추출 취소됨'); notify('예약을 취소했어요'); render(); try { await stopping; } catch (err) { notify(err.message); } return; }
+    if (e.target.closest('[data-sched-ready]')) { ble.confirmReady(); addLog('schedule', '준비 확인함'); notify('준비를 확인했어요. 예약한 시각에 추출해요'); render(); return; }
     const copyBtn = e.target.closest('[data-copy-text]');
     if (copyBtn) {
       try { await navigator.clipboard.writeText(copyBtn.dataset.copyText); notify('Bluefy 단축어 주소를 복사했어요'); }
@@ -1173,9 +1204,10 @@
     if (e.target.id === 'run-hot-water') {
       try {
         if (!bleState.connected) await ble.connect();
-        await ble.sendHotWater(hotTemp, hotVol);
-        addLog('water', `온수 ${hotVol}ml (${hotTemp}°C) 추출 시작`);
-        notify(`온수 ${hotVol}ml (${hotTemp}°C) 추출을 시작했어요`);
+        notify('머신에 온수를 요청하고 있어요…');
+        const { confirmed } = await ble.sendHotWater(hotTemp, hotVol);
+        addLog('water', `온수 ${hotVol}ml (${hotTemp}°C) ${confirmed ? '추출 시작' : '명령 전송, 시작 여부 미확인'}`);
+        notify(confirmed ? `온수 ${hotVol}ml (${hotTemp}°C) 추출을 시작했어요` : UNCONFIRMED);
       } catch (err) { notify(err.message || '온수 추출에 실패했어요'); }
       return;
     }
@@ -1235,11 +1267,13 @@
       const text = document.getElementById('nl-sched-input').value;
       const parsed = AI.parseNaturalSchedule(text, allRecipes());
       if (!parsed || !parsed.recipe) { notify('시간과 레시피를 알아듣지 못했어요. 예: 내일 오전 7시 VIA HOT'); return; }
-      schedSlug = parsed.recipe.slug;
+      if (parsed.matchedExplicitly) schedSlug = parsed.recipe.slug;
       schedTime = parsed.time;
       schedRepeat = parsed.repeat;
+      schedDays = parsed.days;
       schedMode = 'iphone';
-      notify(`${parsed.time} · ${parsed.recipe.title} (${parsed.repeat === 'daily' ? '매일' : '1회'})로 채웠어요`);
+      const title = (findRecipe(schedSlug) || parsed.recipe).title;
+      notify(parsed.matchedExplicitly ? `${whenText(schedTarget())} · ${title} (${REPEAT[schedRepeat]})로 채웠어요` : `시각만 채웠어요. 레시피는 ${title} 그대로예요`);
       render();
       return;
     }
@@ -1267,21 +1301,29 @@
       schedSlug = document.getElementById('sched-recipe').value;
       schedTime = document.getElementById('sched-time').value;
       schedRepeat = document.getElementById('sched-repeat').value;
+      schedDays = Number(document.getElementById('sched-days').value);
       const r = findRecipe(schedSlug);
-      const targetTs = BLE.nextScheduleTimestamp(schedTime);
+      const targetTs = schedTarget();
       if (!r || !targetTs) { notify('올바른 레시피와 시각을 선택해 주세요'); return; }
       if (targetTs - Date.now() < 35000) { notify('준비 점검을 위해 최소 1분 뒤 시각을 선택해 주세요'); return; }
-      ble.armSchedule({ slug: r.slug, title: r.title, config: r.config, time: schedTime, repeat: schedRepeat, targetTs }, {
+      // 보낼 수 없는 레시피나 연결되지 않은 머신은 자기 전에 알려 준다.
+      try {
+        BLE.buildRecipeFrames(r.config);
+        if (!bleState.connected) await ble.connect();
+      } catch (err) { notify(`예약하지 않았어요. ${err.message}`); return; }
+      ble.armSchedule({ slug: r.slug, title: r.title, config: r.config, ice: r.ice || 0, time: schedTime, repeat: schedRepeat, targetTs }, {
         onEvent(type, item, info) {
-          if (type === 'precheck') addLog('precheck', `${item.title} T-30초 연결 점검`);
-          if (type === 'started') { addLog('brew', `${item.time} ${item.title} 예약 추출 시작`); notify(`${item.title} 예약 추출을 시작했어요`); }
+          if (type === 'precheck') addLog(info.connected ? 'precheck' : 'error', info.connected ? `${item.title} T-30초 연결 점검` : `${item.title} T-30초 점검: 머신에 연결하지 못했어요`);
+          if (type === 'started') { addLog('brew', `${item.time} ${item.title} 예약 추출 ${info.confirmed ? '시작' : '명령 전송, 시작 여부 미확인'}`); notify(info.confirmed ? `${item.title} 예약 추출을 시작했어요` : UNCONFIRMED); }
+          if (type === 'skipped') { addLog('error', `${item.time} ${item.title} 건너뜀: ${info.error}`); notify(`예약을 건너뛰었어요. ${info.error}`); }
           if (type === 'failed') { addLog('error', `${item.time} ${item.title} 실패: ${info.error}`); notify(`예약 실패: ${info.error}`); }
           render();
         },
       });
       addLog('schedule', `${schedTime} · ${r.title} 예약 등록`);
       nightMode = true;
-      notify(`${schedTime} ${r.title} 예약을 시작했어요`);
+      schedDays = 0;
+      notify(`${whenText(targetTs)} ${r.title} 예약을 시작했어요`);
       render();
     }
   });
@@ -1325,8 +1367,13 @@
       render();
       return;
     }
-    if (e.target.id === 'sched-time') { schedTime = e.target.value; return; }
-    if (e.target.id === 'sched-repeat') { schedRepeat = e.target.value; return; }
+    if (['sched-time', 'sched-repeat', 'sched-days'].includes(e.target.id)) {
+      schedTime = document.getElementById('sched-time').value;
+      schedRepeat = document.getElementById('sched-repeat').value;
+      schedDays = Number(document.getElementById('sched-days').value);
+      document.getElementById('sched-when').textContent = schedWhen();
+      return;
+    }
     if (e.target.id === 'file' && e.target.files[0]) apply(await e.target.files[0].text(), 'error-file');
     if (e.target.id === 'brewed') {
       const r = findRecipe(parseRoute().name);
@@ -1342,5 +1389,18 @@
     show();
   });
 
+  // 새로고침하면 연결과 예약이 함께 사라진다. 조용히 없어지지 않게 알린다.
+  const lost = read(SCHED_KEY);
+  if (lost && lost.title) {
+    addLog('cancel', `${lost.time} ${lost.title} 예약이 화면을 다시 열어 풀렸어요`);
+    notify(`${lost.time} ${lost.title} 예약이 풀렸어요. 다시 예약해 주세요`);
+  }
+  let keptSchedule = null;
+  ble.subscribe(({ schedule }) => {
+    if (schedule?.targetTs === keptSchedule) return;
+    keptSchedule = schedule?.targetTs;
+    write(SCHED_KEY, schedule ? { time: schedule.time, title: schedule.title } : null);
+  });
+  readParams();
   render();
 }

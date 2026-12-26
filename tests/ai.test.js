@@ -59,6 +59,33 @@ test('한국어 자연어 예약 문장에서 시각·반복·레시피를 정�
   assert.equal(b.recipe.slug, '5876');
 });
 
+test('쌍점 시각의 오후, 내일, 평일, 밤 12시를 바르게 읽는다', () => {
+  const read = t => { const p = parseNaturalSchedule(t, []); return [p.time, p.repeat, p.days]; };
+  assert.deepEqual(read('내일 오후 7:30 추출'), ['19:30', 'once', 1]);
+  assert.deepEqual(read('평일 7:05'), ['07:05', 'weekdays', 0]);
+  assert.deepEqual(read('모레 밤 12시'), ['00:00', 'once', 2]);
+  assert.deepEqual(read('밤 1시'), ['01:00', 'once', 0]);
+  assert.deepEqual(read('17:45'), ['17:45', 'once', 0]);
+});
+
+test('AI 값은 머신 범위로 옮기고 바뀐 값을 알리며, 받은 주소 이름은 쓰지 않는다', () => {
+  const make = grinderSize => parseRecipeInput({ slug: '"><img src=x>', title: '같은 이름', config: { dose: 15, grinderSize, pourList: [{ volume: 50, temperature: 98, flowRate: 2.5, pattern: 3 }, { volume: 175, temperature: 92, flowRate: 3.2, pattern: 2 }] } });
+  const r = make(60);
+  assert.equal(r.config.pourList[0].temperature, 95);
+  assert.equal(r.config.pourList[0].flowRate, 3);
+  assert.match(r.notes[0], /1차 온도 98 → 95°C, 1차 유속 2.5 → 3ml\/s/);
+  assert.match(r.slug, /^ai-[a-z0-9가-힣-]+$/);
+  assert.notEqual(r.slug, make(61).slug);
+});
+
+test('맛 조정 결과는 모두 머신이 받는 범위 안에 있다', () => {
+  require('../src/ble.js');
+  for (const { config } of require('./ble-golden.json').cases.filter(c => c.config.pourList.length > 1)) {
+    const base = parseRecipeInput({ title: '기준', config });
+    for (const t of globalThis.BrewAI.TASTES) assert.doesNotThrow(() => globalThis.BrewBLE.buildRecipeFrames(dialInRecipe(base, t.key).recipe.config));
+  }
+});
+
 test('xBloom 클라우드/공유 recipeVo를 대시보드 레시피로 정규화하고 실온(0°C)을 보존한다', () => {
   const vo = {
     tableId: 99812,

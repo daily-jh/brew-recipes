@@ -1,4 +1,5 @@
 // xBloom Studio Web Bluetooth (BLE) 프로토콜 엔진 및 아이폰 Bluefy 예약 추출 컨트롤러.
+// 바이트 규격은 tests/ble-golden.json(bleUI 기준값, 공식 앱 캡처와 같은 값)으로 검사한다. 여기만 고치고 기준값을 맞추지 말 것.
 // 브라우저(window.BrewBLE)와 Node 테스트(globalThis.BrewBLE) 모두에서 동작한다.
 (function (root) {
   const SERVICE_UUID = '0000e0ff-3c17-d293-8e48-14fe2e4da212';
@@ -6,19 +7,29 @@
   const CHAR_STATUS = '0000ffe2-0000-1000-8000-00805f9b34fb';
   const NAME_PREFIX = 'XBLOOM';
 
+  // seq 는 공식 앱이 보내는 값이다. 전송 계열 0x1F, 정지 0x9E.
+  const LOAD_SEQ = 0x1F, STOP_SEQ = 0x9E;
   const OPCODE = {
     SESSION_START: 0xA4,
     BYPASS_DOSE: 0xA6,
     STAGE_TEMPS: 0xA8,
     POURS_GRIND: 0x41,
     POURS_NO_GRIND: 0x44,
-    COMMIT: 0x42,
-    START: 0x46,
+    COMMIT: 0x42, // 이 명령을 받는 순간 추출이 시작된다
     CANCEL: 0x47,
     STATUS_QUERY: 0x56,
     STATUS_NOTIFY: 0x57,
+    SCALE_CUP: 0x15, // 컵 저울, g
+    SCALE_WATER: 0x4B, // 나온 물, mg
     CMD_TARE: 0x2134,
+    CMD_WATER_STOP: 0x119B,
+    CMD_GRINDER_STOP: 0x0DB1,
+    CMD_GRINDER_EXIT: 0x1F4C,
   };
+  const ARMED = 0x1F;
+  const RUNNING = [0x10, 0x22, 0x23, 0x3B];
+  const AFTER_START = [...RUNNING, 0x24, 0x41, 0x0C, 0x0F];
+  const LATE_LIMIT_MS = 5 * 60 * 1000;
 
   // ledger.py 패턴(1=중앙, 2=원형, 3=나선) -> 머신 바이트(0=중앙, 1=원형, 2=나선)
   const PATTERN_BYTE = { 1: 0x00, 2: 0x01, 3: 0x02, center: 0x00, circle: 0x01, ring: 0x01, spiral: 0x02 };
@@ -67,86 +78,99 @@
     return out;
   }
 
-  function buildFrame(opcode, payload = new Uint8Array(0)) {
-    const body = payload instanceof Uint8Array ? payload : new Uint8Array(payload);
-    const len = 1 + body.length;
-    const head = new Uint8Array([0x58, 0x01, 0x01, len & 0xFF, (len >>> 8) & 0xFF, opcode & 0xFF]);
-    const raw = concatBytes(head, body);
+  // 58 01 01 | 명령 | seq | 전체 길이(u32) | 01 + 내용 | CRC
+  function frameOf(cmd, seq, payload) {
+    const len = 9 + 1 + payload.length + 2;
+    const raw = concatBytes(new Uint8Array([0x58, 0x01, 0x01, cmd, seq, len & 0xFF, (len >>> 8) & 0xFF, 0, 0, 0x01]), new Uint8Array(payload));
     const crc = crc16Kermit(raw);
-    return concatBytes(raw, new Uint8Array([crc & 0xFF, (crc >>> 8) & 0xFF]));
+    return concatBytes(raw, new Uint8Array([crc & 0xFF, crc >>> 8]));
   }
+  const buildFrame = (opcode, payload = []) => frameOf(opcode, opcode === OPCODE.CANCEL ? STOP_SEQ : LOAD_SEQ, payload);
+  // 저울, 물, 그라인더 직접 제어는 명령이 16비트이고 seq 자리에 윗바이트가 온다.
+  const buildDirectFrame = cmd16 => frameOf(cmd16 & 0xFF, cmd16 >>> 8, []);
+  const buildStopFrames = () => [
+    buildFrame(OPCODE.CANCEL), buildDirectFrame(OPCODE.CMD_WATER_STOP),
+    buildDirectFrame(OPCODE.CMD_GRINDER_STOP), buildDirectFrame(OPCODE.CMD_GRINDER_EXIT), buildFrame(OPCODE.CANCEL),
+  ];
 
-  function buildFrame2(cmd16, payload = new Uint8Array(0)) {
-    const body = payload instanceof Uint8Array ? payload : new Uint8Array(payload);
-    const len = 2 + body.length;
-    const head = new Uint8Array([
-      0x58, 0x01, 0x02,
-      len & 0xFF, (len >>> 8) & 0xFF,
-      cmd16 & 0xFF, (cmd16 >>> 8) & 0xFF,
-    ]);
-    const raw = concatBytes(head, body);
-    const crc = crc16Kermit(raw);
-    return concatBytes(raw, new Uint8Array([crc & 0xFF, (crc >>> 8) & 0xFF]));
-  }
-
-  // 머신 내부 부동소수점 반올림 오차(round(total/dose*10)/10 * dose) 보정
+  // 머신은 (비율×10 ÷ 10 × 원두량)을 float32로 계산해 버린 값이 푸어 합계와 다르면 레시피를 거절한다.
+  // 원두량은 정수 1바이트다. 맞는 비율이 없으면 원두량을 가장 가까운 값으로 옮겨 맞춘다.
   function wireDoseAndRatio(dose, totalWater) {
-    const d = Math.max(1, Number(dose) || 15);
-    const w = Math.max(1, Math.round(Number(totalWater) || 0));
-    const ratio10 = Math.max(10, Math.min(255, Math.round((w / d) * 10)));
-    const exactRatio = ratio10 / 10;
-    const wireDose = Math.abs(Math.round(exactRatio * d) - w) === 0 ? d : Number((w / exactRatio).toFixed(2));
-    return { wireDose, ratioTail: ratio10 };
+    const f = Math.fround;
+    const base = Math.max(1, Math.min(255, Math.round(Number(dose) || 15)));
+    const total = Math.round(Number(totalWater) || 0);
+    const ratioFor = d => {
+      const near = Math.max(1, Math.min(255, Math.round(total / d * 10)));
+      for (let step = 0; step < 255; step++) {
+        for (const t of [near - step, near + step]) {
+          if (t >= 1 && t <= 255 && Math.trunc(f(f(f(t) / f(10)) * f(d))) === total) return t;
+        }
+      }
+      return 0;
+    };
+    const exact = ratioFor(base);
+    if (exact) return { wireDose: base, ratioTail: exact };
+    // 15g 경계를 넘지 않는 쪽을 먼저 찾는다.
+    for (const sameSide of [true, false]) {
+      for (let delta = 1; delta < 255; delta++) {
+        for (const d of [base + delta, base - delta]) {
+          if (d < 1 || d > 255 || (sameSide && (d > 15) !== (base > 15))) continue;
+          const t = ratioFor(d);
+          if (t) return { wireDose: d, ratioTail: t };
+        }
+      }
+    }
+    throw new Error('머신이 받을 수 있는 비율로 맞출 수 없는 레시피예요.');
+  }
+
+  // 머신이 받지 않는 값은 몰래 바꾸지 않고 이유를 알려 준다.
+  function checkPours(pours) {
+    pours.forEach((p, i) => {
+      const n = `${i + 1}차 푸어`, t = Number(p.temperature), flow = Number(p.flowRate);
+      if (!(Number(p.volume) >= 1)) throw new Error(`${n}의 물량이 없어요.`);
+      if (!(t === 0 || t === 100 || (t >= 40 && t <= 95))) throw new Error(`${n} 온도 ${p.temperature}°C는 머신 범위(40~95°C)를 벗어나요.`);
+      if (!(flow >= 3 && flow <= 3.5)) throw new Error(`${n} 유속 ${p.flowRate}ml/s는 머신 범위(3.0~3.5)를 벗어나요.`);
+    });
   }
 
   function buildRecipeFrames(config, options = {}) {
     const grindEnabled = options.grindEnabled !== false && (config.grinderSize || 0) > 0;
     const pours = config.pourList || [];
     if (!pours.length) throw new Error('푸어 단계가 없는 레시피는 전송할 수 없어요.');
+    checkPours(pours);
 
-    const totalWater = pours.reduce((sum, p) => sum + Math.round(Number(p.volume) || 0), 0);
+    const totalWater = pours.reduce((sum, p) => sum + Math.round(Number(p.volume)), 0);
     const bypassVol = config.isEnableBypassWater === 1 ? Math.max(0, Number(config.bypassVolume) || 0) : 0;
-    // RT(0°C)가 85°C 등으로 변질되지 않도록 명시적으로 0 유지
-    const bypassTempRaw = config.bypassTemperature === 0 ? 0 : (Number(config.bypassTemperature) || 0);
-    const bypassTempX10 = bypassTempRaw <= 0 ? 0 : Math.round(bypassTempRaw * 10);
-    const { wireDose, ratioTail } = wireDoseAndRatio(config.dose || 15, totalWater);
-
-    const a4 = buildFrame(OPCODE.SESSION_START, [0x01, 0xB9, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00]);
-    const a6 = buildFrame(OPCODE.BYPASS_DOSE, concatBytes(f32le(bypassVol), f32le(bypassTempX10), f32le(wireDose), new Uint8Array([0x00])));
-    const a8 = buildFrame(OPCODE.STAGE_TEMPS, concatBytes(f32le(110.0), f32le(90.0)));
+    // 0은 실온이다. 값이 아예 없을 때만 85°C로 본다.
+    const bypassTemp = !bypassVol ? 0 : (config.bypassTemperature ?? '') === '' ? 85 : Number(config.bypassTemperature);
+    const { wireDose, ratioTail } = wireDoseAndRatio(config.dose, totalWater);
 
     const pourBytes = [];
-    const rpm = Math.max(60, Math.min(120, Math.round(Number(config.rpm) || 80)));
-    for (const p of pours) {
-      let rem = Math.max(1, Math.round(Number(p.volume) || 0));
-      const temp = p.temperature === 0 ? 0 : Math.max(40, Math.min(99, Math.round(Number(p.temperature) || 93)));
-      const pat = PATTERN_BYTE[p.pattern] ?? 0x02;
-      const agit = ((p.isEnableVibrationBefore === 1 || p.agitation_before) ? 0x01 : 0)
-        | ((p.isEnableVibrationAfter === 1 || p.agitation_after) ? 0x02 : 0);
-      const pause = Math.max(0, Math.min(255, Math.round(Number(p.pausing ?? p.wait) || 0)));
-      const flowX10 = Math.max(10, Math.min(45, Math.round((Number(p.flowRate ?? p.flow) || 3.0) * 10)));
-
-      while (rem > 127) {
-        pourBytes.push(127, temp, pat, agit);
-        rem -= 127;
-      }
-      pourBytes.push(rem, temp, pat, agit, (256 - pause) & 0xFF, 0x00, rpm, flowX10);
-    }
-
-    const grindByte = grindEnabled ? Math.max(1, Math.min(80, Math.round(Number(config.grinderSize) || 58))) : 0xFE;
-    pourBytes.push(grindByte, ratioTail);
-
-    const pourFrame = buildFrame(grindEnabled ? OPCODE.POURS_GRIND : OPCODE.POURS_NO_GRIND, pourBytes);
-    const commit = buildFrame(OPCODE.COMMIT);
-    const start = buildFrame(OPCODE.START);
+    const rpm = Math.max(60, Math.min(120, Math.round((Number(config.rpm) || 80) / 10) * 10));
+    pours.forEach((p, i) => {
+      let rem = Math.round(Number(p.volume));
+      const head = [
+        Math.round(Number(p.temperature)),
+        PATTERN_BYTE[p.pattern] ?? 0x02,
+        (p.isEnableVibrationBefore === 1 ? 0x01 : 0) | (p.isEnableVibrationAfter === 1 ? 0x02 : 0),
+      ];
+      const pause = Math.max(0, Math.min(255, Math.round(Number(p.pausing) || 0)));
+      for (; rem > 127; rem -= 127) pourBytes.push(127, ...head);
+      // RPM은 첫 푸어에만 싣는다.
+      pourBytes.push(rem, ...head, (256 - pause) & 0xFF, 0x00, i || head[1] === 0 ? 0 : rpm, Math.round(Number(p.flowRate) * 10));
+    });
+    if (pourBytes.length > 255) throw new Error('푸어 단계가 너무 많아 머신으로 보낼 수 없어요.');
+    const grindByte = grindEnabled ? Math.max(1, Math.min(80, Math.round(Number(config.grinderSize)))) : 0xFE;
 
     return {
-      frames: [a4, a6, a8, pourFrame, commit],
-      startFrame: start,
-      cancelFrame: buildFrame(OPCODE.CANCEL),
-      statusFrame: buildFrame(OPCODE.STATUS_QUERY),
-      tareFrame: buildFrame2(OPCODE.CMD_TARE),
-      meta: { totalWater, wireDose, ratioTail, grindByte, grindEnabled, bypassVol, bypassTempRaw },
+      frames: [
+        buildFrame(OPCODE.SESSION_START, [0xB9, 0, 0, 0, 0x01, 0, 0, 0]),
+        buildFrame(OPCODE.BYPASS_DOSE, concatBytes(f32le(bypassVol), f32le(bypassTemp * 10), new Uint8Array([wireDose, 0, 0, 0]))),
+        buildFrame(OPCODE.STAGE_TEMPS, concatBytes(f32le(110), f32le(90))),
+        buildFrame(grindEnabled ? OPCODE.POURS_GRIND : OPCODE.POURS_NO_GRIND, [pourBytes.length, ...pourBytes, grindByte, ratioTail]),
+      ],
+      commitFrame: buildFrame(OPCODE.COMMIT),
+      meta: { totalWater, wireDose, ratioTail, grindByte, grindEnabled, bypassVol, bypassTemp },
     };
   }
 
@@ -162,7 +186,7 @@
       pourList: [{
         volume,
         temperature: temp,
-        flowRate: 3.5,
+        flowRate: 3.2,
         pattern: 1,
         pausing: 0,
         isEnableVibrationBefore: 2,
@@ -171,55 +195,31 @@
     }, { grindEnabled: false });
   }
 
+  // 알림: 58 02 07 | 종류 | seq | 길이(u32) | C1 | 내용 | CRC. 상태(0x57)와 저울은 서로 다른 알림으로 온다.
   function parseTelemetry(input) {
-    const bytes = input instanceof Uint8Array
-      ? input
-      : input instanceof DataView
-        ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
-        : new Uint8Array(input || []);
-    if (bytes.length < 6) return null;
-
-    let stateCode = null;
-    let markerIdx = -1;
-    let weightGrams = null;
-
-    // 0xC1 상태 마커 검색
-    for (let i = 0; i < bytes.length - 1; i++) {
-      if (bytes[i] === 0xC1 && MACHINE_STATES[bytes[i + 1]]) {
-        stateCode = bytes[i + 1];
-        markerIdx = i;
-        break;
-      }
+    const b = input instanceof Uint8Array ? input
+      : input instanceof DataView ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+      : new Uint8Array(input || []);
+    if (b.length < 13 || b[0] !== 0x58 || b[9] !== 0xC1) return null;
+    const at = new Date().toISOString();
+    if (b[3] === OPCODE.STATUS_NOTIFY) {
+      const info = MACHINE_STATES[b[10]] || { key: 'unknown', label: '연결됨' };
+      return {
+        stateCode: b[10], stateKey: info.key, stateLabel: info.label,
+        ready: Boolean(info.ready), busy: Boolean(info.busy), done: Boolean(info.done),
+        supplyIssue: info.issue || '', at,
+      };
     }
-    // STATUS_NOTIFY(0x57) 프레임에서 IEEE-754 float32 저울 무게 추출
-    if (bytes.length >= 12 && (bytes[5] === OPCODE.STATUS_NOTIFY || bytes[0] === 0x58)) {
-      const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      const offsets = markerIdx >= 0 ? [markerIdx + 2, bytes.length - 6] : [8, bytes.length - 6];
-      for (const off of offsets) {
-        if (off >= 0 && off + 4 <= bytes.length) {
-          const val = dv.getFloat32(off, true);
-          if (Number.isFinite(val) && val >= -50 && val <= 2000) {
-            weightGrams = Math.round(val * 10) / 10;
-            break;
-          }
-        }
-      }
+    if ((b[3] === OPCODE.SCALE_CUP || b[3] === OPCODE.SCALE_WATER) && b.length >= 14) {
+      const raw = new DataView(b.buffer, b.byteOffset, b.byteLength).getFloat32(10, true);
+      const grams = b[3] === OPCODE.SCALE_WATER ? raw / 1000 : raw;
+      if (!(grams >= -0.5 && grams <= 2000)) return null; // 영점이 안 잡힌 저울의 튀는 값
+      const g = Math.round(Math.max(0, grams) * 10) / 10;
+      return b[3] === OPCODE.SCALE_WATER ? { waterGrams: g, at } : { weightGrams: g, at };
     }
-
-    const info = stateCode !== null ? MACHINE_STATES[stateCode] : null;
-    if (!info && weightGrams === null) return null;
-    return {
-      stateCode,
-      stateKey: info ? info.key : 'unknown',
-      stateLabel: info ? info.label : '연결됨',
-      ready: Boolean(info && info.ready),
-      busy: Boolean(info && info.busy),
-      done: Boolean(info && info.done),
-      supplyIssue: info && info.issue ? info.issue : '',
-      weightGrams,
-      at: new Date().toISOString(),
-    };
+    return null;
   }
+  const EMPTY_TELEMETRY = { stateCode: null, stateKey: 'unknown', stateLabel: '연결됨', ready: false, busy: false, done: false, supplyIssue: '', weightGrams: null, waterGrams: null };
 
   function detectEnvironment(nav = typeof navigator !== 'undefined' ? navigator : {}) {
     const ua = String(nav.userAgent || '');
@@ -248,12 +248,15 @@
     return 'bluefy://open?url=' + encodeURIComponent(clean);
   }
 
-  function nextScheduleTimestamp(hhmm, nowDate = new Date()) {
+  // days: 0 가장 빠른 시각, 1 내일, 2 모레. weekdays: 토·일은 건너뛴다.
+  function nextScheduleTimestamp(hhmm, nowDate = new Date(), { days = 0, weekdays = false } = {}) {
     const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(hhmm || '').trim());
     if (!m) return null;
     const target = new Date(nowDate.getTime());
+    target.setDate(target.getDate() + days);
     target.setHours(Number(m[1]), Number(m[2]), 0, 0);
     if (target.getTime() <= nowDate.getTime()) target.setDate(target.getDate() + 1);
+    while (weekdays && [0, 6].includes(target.getDay())) target.setDate(target.getDate() + 1);
     return target.getTime();
   }
 
@@ -266,8 +269,13 @@
     return h > 0 ? `${h}시간 ${pad(m)}분 ${pad(s)}초` : `${pad(m)}:${pad(s)}`;
   }
 
-  // 런타임 BLE 컨트롤러 (브라우저 단일 인스턴스)
-  function createController() {
+  // 런타임 BLE 컨트롤러. 화면에서는 하나만 쓰고, 테스트는 가짜 시계와 머신을 넣어 만든다.
+  function createController({
+    nav = typeof navigator !== 'undefined' ? navigator : {},
+    doc = typeof document !== 'undefined' ? document : null,
+    now = () => Date.now(),
+    sleep = ms => new Promise(r => setTimeout(r, ms)),
+  } = {}) {
     const state = {
       connected: false,
       connecting: false,
@@ -279,295 +287,321 @@
       lastError: '',
       schedule: null,
     };
-    let device = null;
-    let cmdChar = null;
-    let statusChar = null;
-    let wakeLock = null;
-    let tickTimer = null;
-    let preChecked = false;
+    let device = null, cmdChar = null, statusChar = null;
+    let opening = null, writing = Promise.resolve();
+    let seen = []; // 마지막 명령 이후 머신이 알려 온 상태
+    let wakeWanted = false, wakeLock = null;
+    let tickTimer = null, scheduleId = 0, scheduleCallbacks = {};
     const listeners = new Set();
 
     const emit = () => {
       const snap = { ...state };
       for (const fn of listeners) {
-        try { fn(snap); } catch {}
+        try { fn(snap); } catch (e) { console.error(e); }
       }
     };
 
-    const delay = ms => new Promise(r => setTimeout(r, ms));
-
-    async function writeBytes(bytes) {
-      if (!cmdChar) throw new Error('xBloom Studio가 연결되어 있지 않아요.');
-      if (typeof cmdChar.writeValueWithResponse === 'function') {
-        await cmdChar.writeValueWithResponse(bytes);
-      } else if (typeof cmdChar.writeValue === 'function') {
-        await cmdChar.writeValue(bytes);
-      } else {
+    // 블루투스는 한 번에 하나만 쓸 수 있어 차례로 보낸다.
+    function writeBytes(bytes) {
+      const job = writing.then(async () => {
+        const c = cmdChar;
+        if (!c) throw new Error('xBloom Studio가 연결되어 있지 않아요.');
+        const can = c.properties || {};
+        if (can.write !== false && typeof c.writeValueWithResponse === 'function') return c.writeValueWithResponse(bytes);
+        if (typeof c.writeValueWithoutResponse === 'function') return c.writeValueWithoutResponse(bytes);
+        if (typeof c.writeValue === 'function') return c.writeValue(bytes);
         throw new Error('이 브라우저는 BLE 쓰기를 지원하지 않아요.');
-      }
+      });
+      writing = job.catch(() => {});
+      return job;
     }
 
     async function keepAwake(enable) {
-      const nav = typeof navigator !== 'undefined' ? navigator : {};
+      wakeWanted = Boolean(enable);
+      let active = false;
       try {
         if (nav.bluetooth && typeof nav.bluetooth.setScreenDimEnabled === 'function') {
-          nav.bluetooth.setScreenDimEnabled(!enable);
-          state.wakeActive = Boolean(enable);
+          nav.bluetooth.setScreenDimEnabled(!wakeWanted);
+          active = wakeWanted;
         }
       } catch {}
       try {
-        if (enable && nav.wakeLock && typeof nav.wakeLock.request === 'function') {
-          if (!wakeLock) wakeLock = await nav.wakeLock.request('screen');
-          state.wakeActive = true;
-        } else if (!enable && wakeLock) {
-          await wakeLock.release();
+        if (wakeWanted && nav.wakeLock) {
+          if (!wakeLock || wakeLock.released) wakeLock = await nav.wakeLock.request('screen');
+          active = true;
+        } else if (!wakeWanted && wakeLock) {
+          const held = wakeLock;
           wakeLock = null;
-          state.wakeActive = false;
+          await held.release();
         }
       } catch {}
+      state.wakeActive = active;
       emit();
-      return state.wakeActive;
+      return active;
     }
+    // 화면이 가려지면 브라우저가 꺼짐 방지를 풀어 버린다. 돌아오면 다시 건다.
+    if (doc) doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'visible' && wakeWanted) keepAwake(true); });
 
     function onNotify(event) {
-      const parsed = parseTelemetry(event.target.value);
-      if (parsed) {
-        state.telemetry = parsed;
-        emit();
-      }
+      const part = parseTelemetry(event.target.value);
+      if (!part) return;
+      if (part.stateCode !== undefined) seen.push(part.stateCode);
+      state.telemetry = { ...EMPTY_TELEMETRY, ...state.telemetry, ...part };
+      emit();
     }
 
     function onDisconnect() {
       state.connected = false;
-      state.connecting = false;
+      state.telemetry = null; // 끊긴 뒤의 값은 지금 상태가 아니다
       cmdChar = null;
+      if (statusChar) statusChar.removeEventListener('characteristicvaluechanged', onNotify);
       statusChar = null;
       emit();
     }
 
+    // 머신이 꺼져 있으면 아이폰의 연결 요청은 끝없이 기다릴 수 있어 시간을 정해 둔다.
+    function openDevice() {
+      if (opening) return opening;
+      const target = device;
+      const work = (async () => {
+        const server = await target.gatt.connect();
+        const service = await server.getPrimaryService(SERVICE_UUID);
+        const command = await service.getCharacteristic(CHAR_COMMAND);
+        const status = await service.getCharacteristic(CHAR_STATUS);
+        await status.startNotifications();
+        return { command, status };
+      })();
+      work.catch(() => {});
+      opening = Promise.race([work, sleep(20000).then(() => { throw new Error('머신이 응답하지 않아요. 전원과 거리를 확인하고, 공식 앱이 연결 중이면 닫아 주세요.'); })])
+        .then(async found => {
+          cmdChar = found.command;
+          statusChar = found.status;
+          statusChar.addEventListener('characteristicvaluechanged', onNotify);
+          state.connected = true;
+          state.deviceName = target.name || 'xBloom Studio';
+          state.lastError = '';
+          emit();
+          await writeBytes(buildFrame(OPCODE.SESSION_START, [0xB9, 0, 0, 0, 0x01, 0, 0, 0]));
+          await writeBytes(buildFrame(OPCODE.STATUS_QUERY));
+        })
+        .catch(err => {
+          try { target.gatt.disconnect(); } catch {}
+          onDisconnect();
+          throw err;
+        })
+        .finally(() => { opening = null; });
+      return opening;
+    }
+
     async function connect() {
-      const env = detectEnvironment();
+      const env = detectEnvironment(nav);
       if (!env.hasWebBluetooth) {
         state.lastError = env.hint;
         emit();
         throw new Error(env.hint);
       }
+      if (state.connected) return state.deviceName;
       state.connecting = true;
       state.lastError = '';
       emit();
       try {
+        let picked;
         try {
-          device = await navigator.bluetooth.requestDevice({
-            filters: [{ namePrefix: NAME_PREFIX }],
-            optionalServices: [SERVICE_UUID],
-          });
+          picked = await nav.bluetooth.requestDevice({ filters: [{ namePrefix: NAME_PREFIX }], optionalServices: [SERVICE_UUID] });
         } catch (err) {
-          if (err && err.name === 'NotFoundError') throw err;
+          if (err && ['NotFoundError', 'SecurityError', 'NotAllowedError'].includes(err.name)) throw err;
           // Bluefy 구버전 필터 호환 폴백
-          device = await navigator.bluetooth.requestDevice({
-            acceptAllDevices: true,
-            optionalServices: [SERVICE_UUID],
-          });
+          picked = await nav.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [SERVICE_UUID] });
         }
+        if (device && device !== picked) device.removeEventListener('gattserverdisconnected', onDisconnect);
+        device = picked;
         device.addEventListener('gattserverdisconnected', onDisconnect);
-        const server = await device.gatt.connect();
-        const service = await server.getPrimaryService(SERVICE_UUID);
-        cmdChar = await service.getCharacteristic(CHAR_COMMAND);
-        try {
-          statusChar = await service.getCharacteristic(CHAR_STATUS);
-          statusChar.addEventListener('characteristicvaluechanged', onNotify);
-          await statusChar.startNotifications();
-        } catch {}
-        state.connected = true;
-        state.connecting = false;
-        state.deviceName = device.name || 'xBloom Studio';
-        emit();
-        try { await writeBytes(buildFrame(OPCODE.STATUS_QUERY)); } catch {}
+        await openDevice();
         return state.deviceName;
       } catch (err) {
-        state.connecting = false;
-        state.connected = false;
         state.lastError = err && err.name === 'NotFoundError' ? '기기 선택을 취소했어요.' : (err && err.message) || '블루투스 연결에 실패했어요.';
+        throw new Error(state.lastError);
+      } finally {
+        state.connecting = false;
         emit();
-        throw err;
       }
     }
 
     async function reconnectIfKnown() {
       if (state.connected && cmdChar) return true;
       if (!device || !device.gatt) return false;
-      try {
-        const server = await device.gatt.connect();
-        const service = await server.getPrimaryService(SERVICE_UUID);
-        cmdChar = await service.getCharacteristic(CHAR_COMMAND);
-        try {
-          statusChar = await service.getCharacteristic(CHAR_STATUS);
-          statusChar.addEventListener('characteristicvaluechanged', onNotify);
-          await statusChar.startNotifications();
-        } catch {}
-        state.connected = true;
-        emit();
-        try { await writeBytes(buildFrame(OPCODE.STATUS_QUERY)); } catch {}
-        return true;
-      } catch {
-        return false;
-      }
+      try { await openDevice(); return true; } catch { return false; }
     }
 
     function disconnect() {
-      if (device && device.gatt && device.gatt.connected) {
-        try { device.gatt.disconnect(); } catch {}
-      }
+      try { if (device && device.gatt.connected) device.gatt.disconnect(); } catch {}
       onDisconnect();
     }
 
-    async function sendBrew(recipeConfig, opts = {}) {
-      if (!state.connected) {
-        const ok = await reconnectIfKnown();
-        if (!ok) throw new Error('먼저 xBloom Studio를 블루투스로 연결해 주세요.');
+    // 정지 명령을 끝까지 보낸다. 하나가 실패해도 나머지를 보내고, 실패는 숨기지 않는다.
+    async function sendStop() {
+      let failed = null;
+      for (const frame of buildStopFrames()) {
+        try { await writeBytes(frame); } catch (err) { failed = err; }
       }
-      if (state.telemetry && state.telemetry.supplyIssue && !opts.ignoreSupply) {
-        throw new Error(state.telemetry.supplyIssue);
+      if (failed) throw new Error('정지 명령이 다 전달되지 않았어요. 머신에서 직접 멈춰 주세요.');
+    }
+
+    function guard() {
+      if (state.abortRequested) throw new Error('정지 요청으로 추출을 중단했어요.');
+      if (!state.connected) throw new Error('추출을 준비하는 중에 머신 연결이 끊겼어요.');
+      if (state.telemetry && state.telemetry.supplyIssue) throw new Error(state.telemetry.supplyIssue);
+    }
+    async function pause(ms) {
+      for (let left = ms; left > 0; left -= 100) { await sleep(100); guard(); }
+    }
+    async function waitFor(codes, ms) {
+      for (let left = ms; left > 0; left -= 100) {
+        const hit = seen.find(c => codes.includes(c));
+        if (hit !== undefined) return hit;
+        await sleep(100);
+        guard();
       }
-      const pkg = buildRecipeFrames(recipeConfig, opts);
+      return null;
+    }
+
+    // 접속 확인, 레시피 전송, 준비 확인, 시작, 시작 확인을 차례로 한다.
+    async function run(build) {
+      if (state.uploading) throw new Error('이미 레시피를 보내고 있어요.');
       state.uploading = true;
       state.abortRequested = false;
       state.lastError = '';
       emit();
+      let touched = false;
       try {
-        for (const frame of pkg.frames) {
-          if (state.abortRequested) {
-            await writeBytes(pkg.cancelFrame);
-            throw new Error('정지 요청으로 레시피 전송을 중단했어요.');
-          }
+        const pkg = build();
+        if (!state.connected && !await reconnectIfKnown()) throw new Error('먼저 xBloom Studio를 블루투스로 연결해 주세요.');
+        // 물이나 원두를 채웠을 수 있으니 예전 경고는 버리고 다시 물어본다.
+        if (state.telemetry) state.telemetry = { ...state.telemetry, supplyIssue: '' };
+        await writeBytes(pkg.frames[0]);
+        await pause(500);
+        await writeBytes(buildFrame(OPCODE.STATUS_QUERY));
+        await pause(2000);
+        if (state.telemetry && RUNNING.includes(state.telemetry.stateCode)) throw new Error('머신이 이미 추출 중이에요.');
+        seen = [];
+        touched = true;
+        for (const frame of pkg.frames.slice(1)) {
           await writeBytes(frame);
-          await delay(90);
+          await pause(400);
         }
-        if (state.abortRequested) {
-          await writeBytes(pkg.cancelFrame);
-          throw new Error('정지 요청으로 추출 시작을 취소했어요.');
+        await waitFor([ARMED], 10000); // 준비 알림을 건너뛰는 때가 있어 오지 않아도 진행한다
+        guard();
+        seen = [];
+        await writeBytes(pkg.commitFrame);
+        let started = null;
+        try { started = await waitFor(AFTER_START, 8000); guard(); } catch (err) {
+          if (state.connected || state.abortRequested) throw err; // 시작한 뒤 연결만 끊기면 머신은 계속 내린다
         }
-        await delay(120);
-        await writeBytes(pkg.startFrame);
-        state.uploading = false;
-        emit();
-        return pkg.meta;
+        return { ...pkg.meta, confirmed: started !== null };
       } catch (err) {
-        state.uploading = false;
+        if (touched && cmdChar) { try { await sendStop(); } catch {} }
         state.lastError = (err && err.message) || '추출 명령 전송에 실패했어요.';
-        emit();
         throw err;
-      }
-    }
-
-    async function sendHotWater(tempC, volumeMl) {
-      if (!state.connected) {
-        const ok = await reconnectIfKnown();
-        if (!ok) throw new Error('먼저 xBloom Studio를 블루투스로 연결해 주세요.');
-      }
-      const pkg = buildHotWaterFrames(tempC, volumeMl);
-      state.uploading = true;
-      state.abortRequested = false;
-      emit();
-      try {
-        for (const frame of pkg.frames) {
-          if (state.abortRequested) {
-            await writeBytes(pkg.cancelFrame);
-            throw new Error('정지 요청으로 온수 추출을 중단했어요.');
-          }
-          await writeBytes(frame);
-          await delay(90);
-        }
-        await writeBytes(pkg.startFrame);
+      } finally {
         state.uploading = false;
         emit();
-        return pkg.meta;
-      } catch (err) {
-        state.uploading = false;
-        state.lastError = (err && err.message) || '온수 전송에 실패했어요.';
-        emit();
-        throw err;
       }
     }
+    const sendBrew = (config, opts) => run(() => buildRecipeFrames(config, opts));
+    const sendHotWater = (tempC, volumeMl) => run(() => buildHotWaterFrames(tempC, volumeMl));
 
     async function emergencyStop() {
       state.abortRequested = true;
       emit();
-      if (state.connected && cmdChar) {
-        await writeBytes(buildFrame(OPCODE.CANCEL));
-      }
-      state.uploading = false;
-      emit();
+      if (!await reconnectIfKnown()) throw new Error('머신과 연결되어 있지 않아 정지 명령을 보내지 못했어요. 머신에서 직접 멈춰 주세요.');
+      await sendStop();
     }
 
     async function tare() {
       if (!state.connected) throw new Error('먼저 xBloom Studio를 연결해 주세요.');
-      await writeBytes(buildFrame2(OPCODE.CMD_TARE));
+      if (state.uploading || (state.telemetry && RUNNING.includes(state.telemetry.stateCode))) throw new Error('추출 중에는 영점을 맞출 수 없어요.');
+      await writeBytes(buildFrame(OPCODE.SESSION_START, [0xB9, 0, 0, 0, 0x01, 0, 0, 0]));
+      await sleep(500);
+      await writeBytes(buildFrame(OPCODE.STATUS_QUERY));
+      await sleep(500);
+      await writeBytes(buildDirectFrame(OPCODE.CMD_TARE));
     }
 
     async function queryStatus() {
-      if (!state.connected) return null;
+      if (!state.connected) throw new Error('먼저 xBloom Studio를 연결해 주세요.');
       await writeBytes(buildFrame(OPCODE.STATUS_QUERY));
+      await sleep(500);
       return state.telemetry;
     }
 
-    function stopSchedule() {
+    // ---- 예약: 준비 확인 한 번에 추출 한 번. 확인이 없거나 5분 넘게 늦으면 추출하지 않는다. ----
+    const repeats = item => item.repeat === 'daily' || item.repeat === 'weekdays';
+    const report = (type, item, info) => { if (scheduleCallbacks.onEvent) scheduleCallbacks.onEvent(type, item, info || {}); };
+
+    function setSchedule(item) {
+      clearInterval(tickTimer);
+      state.schedule = { ...item, phase: 'armed' };
+      tickTimer = setInterval(tick, 1000);
+      if (tickTimer.unref) tickTimer.unref();
+      keepAwake(true);
+    }
+
+    function clearSchedule() {
       clearInterval(tickTimer);
       tickTimer = null;
-      preChecked = false;
       state.schedule = null;
       keepAwake(false);
-      emit();
+    }
+
+    function stopSchedule() {
+      const wasStarting = Boolean(state.schedule && state.schedule.phase === 'starting');
+      scheduleId++;
+      clearSchedule();
+      return wasStarting ? emergencyStop() : Promise.resolve();
     }
 
     function armSchedule(item, callbacks = {}) {
-      clearInterval(tickTimer);
-      preChecked = false;
-      state.schedule = { ...item, phase: 'armed', armedAt: new Date().toISOString() };
-      keepAwake(true);
-      emit();
+      scheduleId++;
+      scheduleCallbacks = callbacks;
+      setSchedule({ ...item, ready: true });
+    }
 
-      tickTimer = setInterval(async () => {
-        if (!state.schedule) return;
-        const remain = state.schedule.targetTs - Date.now();
-        if (remain <= 30000 && remain > 0 && !preChecked) {
-          preChecked = true;
-          state.schedule = { ...state.schedule, phase: 'precheck' };
-          emit();
-          const ok = await reconnectIfKnown();
-          if (ok) {
-            try { await queryStatus(); } catch {}
-          }
-          if (callbacks.onEvent) callbacks.onEvent('precheck', state.schedule, state.telemetry);
-        }
-        if (remain <= 0) {
-          const active = state.schedule;
-          clearInterval(tickTimer);
-          tickTimer = null;
-          state.schedule = { ...active, phase: 'starting' };
-          emit();
-          try {
-            await sendBrew(active.config);
-            if (active.repeat === 'daily') {
-              const nextTs = nextScheduleTimestamp(active.time, new Date(Date.now() + 60000));
-              if (callbacks.onEvent) callbacks.onEvent('started', active, state.telemetry);
-              armSchedule({ ...active, targetTs: nextTs }, callbacks);
-            } else {
-              state.schedule = null;
-              keepAwake(false);
-              emit();
-              if (callbacks.onEvent) callbacks.onEvent('started', active, state.telemetry);
-            }
-          } catch (err) {
-            state.schedule = null;
-            keepAwake(false);
-            emit();
-            if (callbacks.onEvent) callbacks.onEvent('failed', active, { error: (err && err.message) || '추출 시작 실패' });
-          }
-        } else {
-          emit();
-        }
-      }, 1000);
+    function confirmReady() {
+      if (state.schedule) { state.schedule = { ...state.schedule, ready: true }; emit(); }
+    }
+
+    function finish(type, item, info) {
+      if (repeats(item)) {
+        const from = new Date(Math.max(now(), item.targetTs) + 60000);
+        setSchedule({ ...item, ready: false, targetTs: nextScheduleTimestamp(item.time, from, { weekdays: item.repeat === 'weekdays' }) });
+      } else clearSchedule();
+      report(type, item, info);
+    }
+
+    async function tick() {
+      const item = state.schedule;
+      if (!item || item.phase === 'starting') return;
+      const remain = item.targetTs - now(), id = scheduleId;
+      if (remain > 30000) return;
+      if (remain > 0) {
+        if (item.phase === 'precheck') return;
+        state.schedule = { ...item, phase: 'precheck' };
+        emit();
+        const ok = await reconnectIfKnown();
+        if (ok) { try { await queryStatus(); } catch {} }
+        if (id === scheduleId) report('precheck', item, { connected: ok });
+        return;
+      }
+      if (remain < -LATE_LIMIT_MS) return finish('skipped', item, { error: '화면이 꺼져 있던 사이 예약 시각이 5분 넘게 지나 추출하지 않았어요' });
+      if (!item.ready) return finish('skipped', item, { error: '준비 확인이 없어 추출하지 않았어요' });
+      state.schedule = { ...item, phase: 'starting' };
+      emit();
+      try {
+        const meta = await sendBrew(item.config);
+        if (id === scheduleId) finish('started', item, meta);
+      } catch (err) {
+        if (id === scheduleId) finish('failed', item, { error: (err && err.message) || '추출 시작 실패' });
+      }
     }
 
     return {
@@ -587,7 +621,9 @@
       queryStatus,
       keepAwake,
       armSchedule,
+      confirmReady,
       stopSchedule,
+      tick,
     };
   }
 
@@ -600,7 +636,8 @@
     MACHINE_STATES,
     crc16Kermit,
     buildFrame,
-    buildFrame2,
+    buildDirectFrame,
+    buildStopFrames,
     wireDoseAndRatio,
     buildRecipeFrames,
     buildHotWaterFrames,
@@ -609,6 +646,7 @@
     buildBluefyUrl,
     nextScheduleTimestamp,
     formatCountdown,
+    createController,
     controller: createController(),
   };
 })(globalThis);

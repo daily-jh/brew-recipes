@@ -5,8 +5,9 @@ require('../src/ble.js');
 const {
   crc16Kermit,
   buildFrame,
-  buildFrame2,
-  wireDoseAndRatio,
+  buildDirectFrame,
+  buildStopFrames,
+  createController,
   buildRecipeFrames,
   buildHotWaterFrames,
   parseTelemetry,
@@ -22,82 +23,194 @@ test('CRC-16/KERMIT 표준 테스트 벡터("123456789")는 0x2189이다', () =>
   assert.equal(crc16Kermit(bytes), 0x2189);
 });
 
-test('xBloom 프레임은 0x58 0x01 0x01 헤더, 길이, CRC-16/KERMIT 트레일러를 가진다', () => {
-  const frame = buildFrame(OPCODE.CANCEL);
-  assert.equal(frame[0], 0x58);
-  assert.equal(frame[1], 0x01);
-  assert.equal(frame[2], 0x01);
-  assert.equal(frame[3], 1);
-  assert.equal(frame[4], 0);
-  assert.equal(frame[5], 0x47);
-  const expectedCrc = crc16Kermit(frame.slice(0, frame.length - 2));
-  assert.equal(frame[frame.length - 2], expectedCrc & 0xFF);
-  assert.equal(frame[frame.length - 1], (expectedCrc >>> 8) & 0xFF);
+const golden = require('./ble-golden.json');
+const hex = bytes => Buffer.from(bytes).toString('hex');
+const bytes = text => new Uint8Array(Buffer.from(text, 'hex'));
 
-  const tare = buildFrame2(OPCODE.CMD_TARE);
-  assert.equal(tare[2], 0x02);
-  assert.equal(tare[5], 0x34);
-  assert.equal(tare[6], 0x21);
+test('명령 프레임이 공식 앱 캡처와 같은 기준 바이트와 일치한다', () => {
+  assert.equal(hex(buildFrame(OPCODE.COMMIT)), golden.commands.commit);
+  assert.equal(hex(buildFrame(OPCODE.STATUS_QUERY)), golden.commands.status);
+  assert.equal(hex(buildDirectFrame(OPCODE.CMD_TARE)), golden.commands.tare);
+  const { cancel, waterStop, grinderStop, grinderExit } = golden.commands;
+  assert.deepEqual(buildStopFrames().map(hex), [cancel, waterStop, grinderStop, grinderExit, cancel]);
 });
 
-test('레시피 프레임은 127ml 초과 푸어를 분할하고 RT(0°C) 바이패스를 0으로 유지한다', () => {
-  const pkg = buildRecipeFrames({
-    dose: 14,
-    grinderSize: 65,
-    rpm: 120,
-    isEnableBypassWater: 1,
-    bypassVolume: 30,
-    bypassTemperature: 0,
-    pourList: [
-      { volume: 150, temperature: 94, flowRate: 3.5, pattern: 3, pausing: 20, isEnableVibrationBefore: 1, isEnableVibrationAfter: 2 },
-      { volume: 109, temperature: 93, flowRate: 3.0, pattern: 1, pausing: 0, isEnableVibrationBefore: 2, isEnableVibrationAfter: 1 },
-    ],
+for (const c of golden.cases) {
+  test(`레시피 전송 바이트가 기준값과 일치한다: ${c.name}`, () => {
+    assert.deepEqual(buildRecipeFrames(c.config).frames.map(hex), c.frames);
   });
-  assert.equal(pkg.frames.length, 5);
-  assert.equal(pkg.frames[0][5], OPCODE.SESSION_START);
-  assert.equal(pkg.frames[1][5], OPCODE.BYPASS_DOSE);
-  assert.equal(pkg.frames[2][5], OPCODE.STAGE_TEMPS);
-  assert.equal(pkg.frames[3][5], OPCODE.POURS_GRIND);
-  assert.equal(pkg.frames[4][5], OPCODE.COMMIT);
-  assert.equal(pkg.meta.bypassTempRaw, 0);
-  assert.equal(pkg.meta.totalWater, 259);
-  assert.equal(pkg.meta.grindByte, 65);
-  // 150ml -> 127ml 청크(4바이트) + 23ml 종료(8바이트) + 109ml 종료(8바이트) + [grind, ratioTail](2바이트) = 22바이트
-  assert.equal(pkg.frames[3][3], 1 + 22);
-  assert.equal(pkg.frames[3][6], 127);
-  assert.equal(pkg.frames[3][10], 23);
-  assert.equal(pkg.frames[3][14], (256 - 20) & 0xFF);
-});
+}
 
-test('온수 추출 프레임은 분쇄 없음(0x44, 0xFE)으로 생성되고 온도·물량 범위를 제한한다', () => {
+test('온수는 분쇄 없이 보내고 온도와 물량을 범위 안으로 맞춘다', () => {
+  assert.deepEqual(buildHotWaterFrames(93, 300).frames.map(hex), golden.cases.find(c => c.name === 'hot-water-300-93').frames);
   const pkg = buildHotWaterFrames(120, 10);
-  assert.equal(pkg.frames[3][5], OPCODE.POURS_NO_GRIND);
-  assert.equal(pkg.meta.grindEnabled, false);
-  assert.equal(pkg.meta.grindByte, 0xFE);
   assert.equal(pkg.meta.totalWater, 20);
-  assert.equal(pkg.frames[3][7], 95);
+  assert.equal(pkg.frames[3][12], 95);
 });
 
-test('wireDoseAndRatio는 머신 비율 반올림과 총 추출수를 맞춘다', () => {
-  const exact = wireDoseAndRatio(16, 240);
-  assert.equal(exact.wireDose, 16);
-  assert.equal(exact.ratioTail, 150);
-  const adjusted = wireDoseAndRatio(14, 259);
-  assert.equal(adjusted.ratioTail, 185);
-  assert.equal(Math.round((adjusted.ratioTail / 10) * adjusted.wireDose), 259);
+test('머신이 받지 않는 온도와 유속은 이유를 알리고 보내지 않는다', () => {
+  const base = golden.cases[0].config;
+  const change = patch => ({ ...base, pourList: [{ ...base.pourList[0], ...patch }, ...base.pourList.slice(1)] });
+  assert.throws(() => buildRecipeFrames(change({ flowRate: 2.7 })), /유속/);
+  assert.throws(() => buildRecipeFrames(change({ temperature: 97 })), /온도/);
+  assert.doesNotThrow(() => buildRecipeFrames(change({ temperature: 0 })));
 });
 
-test('텔레메트리 파서는 머신 상태 코드와 저울 무게를 안전하게 해석한다', () => {
-  const buf = new Uint8Array(14);
-  buf[0] = 0x58;
-  buf[5] = OPCODE.STATUS_NOTIFY;
-  buf[6] = 0xC1;
-  buf[7] = 0x0C; // no_water
-  new DataView(buf.buffer).setFloat32(8, 142.5, true);
-  const parsed = parseTelemetry(buf);
-  assert.equal(parsed.stateKey, 'no_water');
-  assert.ok(parsed.supplyIssue.includes('물'));
-  assert.equal(parsed.weightGrams, 142.5);
+test('머신에서 캡처한 알림을 읽고, 상태와 저울을 섞지 않는다', () => {
+  assert.equal(parseTelemetry(bytes('580207571f10000000c11f000000ce5e')).stateKey, 'armed');
+  assert.equal(parseTelemetry(bytes('580207571f10000000c1010000002d33')).stateKey, 'idle');
+  assert.deepEqual(parseTelemetry(bytes('580207155010000000c12d7262430000')).weightGrams, 226.4);
+  assert.deepEqual(parseTelemetry(bytes('5802074b9e10000000c100007a480000')).waterGrams, 256);
+  assert.equal(parseTelemetry(bytes('580207155010000000c1d7a319c20000')), null);
+  assert.equal(parseTelemetry(bytes('580207a61f0c000000c12b8f')), null);
+});
+
+// ---- 가짜 머신: 받은 명령에 상태 알림으로 답한다 ----
+function rig({ states = {}, start = '2027-01-04T07:00:00', silent = false } = {}) {
+  const sent = [], listeners = {}, clock = { t: new Date(start).getTime() };
+  const status = { startNotifications: async () => {}, addEventListener: (_, fn) => { status.fn = fn; }, removeEventListener: () => { status.fn = null; } };
+  const say = state => status.fn && status.fn({ target: { value: bytes(`580207571f10000000c1${state.toString(16).padStart(2, '0')}0000000000`) } });
+  const command = { properties: { write: true }, writeValueWithResponse: async frame => {
+    sent.push(hex(frame));
+    const reply = states[frame[3]] ?? { 0x56: 0x01, 0x41: 0x1F, 0x44: 0x1F, 0x42: 0x22 }[frame[3]];
+    if (reply && !silent) say(reply);
+  } };
+  const gatt = { connected: false, connects: 0, down: false,
+    connect: async () => { gatt.connects++; if (gatt.down) throw new Error('꺼짐'); gatt.connected = true; return { getPrimaryService: async () => ({ getCharacteristic: async id => id.includes('ffe1') ? command : status }) }; },
+    disconnect: () => { gatt.connected = false; } };
+  const device = { name: 'XBLOOM TEST', gatt, addEventListener: (type, fn) => { listeners[type] = fn; }, removeEventListener() {} };
+  const drop = () => { gatt.connected = false; listeners.gattserverdisconnected(); };
+  const hooks = { onSleep: null };
+  const c = createController({
+    nav: { userAgent: 'Bluefy', bluetooth: { requestDevice: async () => device } }, doc: null, now: () => clock.t,
+    sleep: async ms => { if (ms >= 20000) return new Promise(() => {}); clock.t += ms; if (hooks.onSleep) hooks.onSleep(); await null; },
+  });
+  const commits = () => sent.filter(f => f === golden.commands.commit).length;
+  return { c, sent, clock, gatt, drop, commits, say, hooks };
+}
+const HOT = golden.cases[0].config;
+const cmds = sent => sent.map(f => f.slice(6, 8));
+
+test('추출은 접속, 점검, 전송, 시작 순서로 보내고 시작 명령은 한 번뿐이다', async () => {
+  const m = rig();
+  await m.c.connect();
+  m.sent.length = 0;
+  const meta = await m.c.sendBrew(HOT);
+  assert.deepEqual(cmds(m.sent), ['a4', '56', 'a6', 'a8', '41', '42']);
+  assert.equal(meta.confirmed, true);
+});
+
+test('머신이 답하지 않으면 시작했다고 단정하지 않는다', async () => {
+  const m = rig({ silent: true });
+  await m.c.connect();
+  assert.equal((await m.c.sendBrew(HOT)).confirmed, false);
+});
+
+test('물이 없으면 레시피를 보내지 않고, 원두가 없다고 하면 정지한다', async () => {
+  const dry = rig({ states: { 0x56: 0x0C } });
+  await dry.c.connect();
+  await assert.rejects(dry.c.sendBrew(HOT), /물/);
+  assert.equal(dry.commits(), 0);
+  const empty = rig({ states: { 0x42: 0x0F } });
+  await empty.c.connect();
+  await assert.rejects(empty.c.sendBrew(HOT), /원두/);
+  assert.equal(empty.sent.at(-1), golden.commands.cancel);
+});
+
+test('전송 중 비상 정지를 누르면 추출을 시작하지 않는다', async () => {
+  const m = rig();
+  await m.c.connect();
+  m.hooks.onSleep = () => { if (cmds(m.sent).includes('a8')) { m.hooks.onSleep = null; m.c.emergencyStop(); } };
+  await assert.rejects(m.c.sendBrew(HOT), /정지/);
+  assert.equal(m.commits(), 0);
+  assert.ok(m.sent.includes(golden.commands.waterStop));
+});
+
+test('연결되지 않은 상태의 비상 정지는 성공한 척하지 않는다', async () => {
+  const m = rig();
+  await assert.rejects(m.c.emergencyStop(), /직접 멈춰/);
+});
+
+test('저울 알림이 와도 물 부족 경고는 남는다', async () => {
+  const m = rig();
+  await m.c.connect();
+  m.say(0x0C);
+  assert.equal(m.c.getState().telemetry.stateKey, 'no_water');
+  m.drop();
+  assert.equal(m.c.getState().telemetry, null);
+});
+
+function arm(m, patch = {}) {
+  const events = [];
+  m.c.armSchedule({ title: 'VIA HOT', config: HOT, time: '07:30', repeat: 'once', targetTs: new Date('2027-01-04T07:30:00').getTime(), ...patch }, { onEvent: (type, item, info) => events.push([type, info]) });
+  return events;
+}
+
+test('예약은 30초 전에 다시 연결하고 정각에 한 번 추출한다', async () => {
+  const m = rig();
+  await m.c.connect();
+  const events = arm(m);
+  m.drop();
+  m.clock.t = new Date('2027-01-04T07:29:35').getTime();
+  await m.c.tick();
+  assert.equal(m.c.getState().connected, true);
+  assert.equal(m.commits(), 0);
+  m.clock.t = new Date('2027-01-04T07:30:00').getTime();
+  await m.c.tick();
+  await m.c.tick();
+  assert.deepEqual(events.map(e => e[0]), ['precheck', 'started']);
+  assert.equal(m.commits(), 1);
+  assert.equal(m.c.getState().schedule, null);
+});
+
+test('화면이 잠들어 5분 넘게 늦으면 추출하지 않는다', async () => {
+  const m = rig();
+  await m.c.connect();
+  const events = arm(m);
+  m.clock.t = new Date('2027-01-04T09:00:00').getTime();
+  await m.c.tick();
+  assert.equal(events[0][0], 'skipped');
+  assert.equal(m.commits(), 0);
+});
+
+test('반복 예약은 다음 날 준비 확인이 없으면 추출하지 않는다', async () => {
+  const m = rig();
+  await m.c.connect();
+  const events = arm(m, { repeat: 'daily' });
+  m.clock.t = new Date('2027-01-04T07:30:00').getTime();
+  await m.c.tick();
+  let s = m.c.getState().schedule;
+  assert.equal(s.ready, false);
+  assert.equal(s.targetTs, new Date('2027-01-05T07:30:00').getTime());
+  m.clock.t = s.targetTs;
+  await m.c.tick();
+  assert.equal(m.commits(), 1);
+  m.c.confirmReady();
+  m.clock.t = m.c.getState().schedule.targetTs;
+  await m.c.tick();
+  assert.equal(m.commits(), 2);
+  assert.deepEqual(events.map(e => e[0]), ['started', 'skipped', 'started']);
+  m.c.stopSchedule();
+});
+
+test('추출을 시작하는 순간 예약을 취소하면 추출하지 않고 다시 예약하지도 않는다', async () => {
+  const m = rig();
+  await m.c.connect();
+  const events = arm(m, { repeat: 'daily' });
+  m.clock.t = new Date('2027-01-04T07:30:00').getTime();
+  m.hooks.onSleep = () => { m.hooks.onSleep = null; m.c.stopSchedule(); };
+  await m.c.tick();
+  assert.equal(m.commits(), 0);
+  assert.equal(m.c.getState().schedule, null);
+  assert.deepEqual(events, []);
+});
+
+test('내일 예약과 평일 예약의 날짜를 맞게 고른다', () => {
+  const early = new Date('2027-01-04T06:00:00'); // 월요일
+  const day = ts => new Date(ts).getDate();
+  assert.equal(day(nextScheduleTimestamp('07:00', early)), 4);
+  assert.equal(day(nextScheduleTimestamp('07:00', early, { days: 1 })), 5);
+  assert.equal(day(nextScheduleTimestamp('07:00', new Date('2027-01-08T08:00:00'), { weekdays: true })), 11);
 });
 
 test('아이폰 Safari / Bluefy 감지 및 Bluefy 딥링크·예약 시각 계산', () => {
