@@ -98,3 +98,48 @@ test('연습 재생이 계획한 물량으로 끝난다', () => {
   const t = run(); for (let s = 0; s < 120; s++) t.push(L.rehearse(pours, 15, s), s * 1000 + 1);
   assert.equal(t.view(120000).status, 'done'); assert.equal(t.view(120000).water, 140);
 });
+
+test('AI 답과 사진에서 복사한 글자로 봉투를 읽고, 모르는 칸은 비워 둔다', () => {
+  assert.deepEqual(J.parseBag('여기 있어요\n```json\n{"name":"게이샤","shop":"모모스커피","grams":"200g","roastedOn":"2026-12-20","roast":"라이트","process":"워시드","price":""}\n```', [], NOW),
+    { name: '게이샤', shop: '모모스커피', grams: 200, roastedOn: '2026-12-20', roast: '라이트', process: '워시드' });
+  assert.deepEqual(J.parseBag('FRITZ\n에티오피아 구지 내추럴\n중배전\n로스팅 일자\n2026.12.18\n소비기한 2027.12.17\n내용량 250g', ['프릳츠'], NOW),
+    { name: '에티오피아 구지 내추럴', grams: 250, roastedOn: '2026-12-18', roast: '미디엄', process: '내추럴' });
+  assert.equal(J.parseBag('소비기한 2027.12.17', [], NOW).roastedOn, undefined, '소비기한은 볶은 날이 아니다');
+  assert.equal(J.parseBag('{"roastedOn":"2027-02-01"}', [], NOW).roastedOn, undefined);
+  assert.equal(J.parseBag('로스팅 12/20', [], NOW).roastedOn, '2026-12-20');
+  assert.deepEqual(J.parseBag('안녕하세요', [], NOW), {});
+});
+
+test('물줄기 진단은 견줄 잔이 둘 있을 때만 판단한다', () => {
+  const b = (id, n, drain, cup = 210) => brew({ id, at: iso(n), status: 'done', water: 240, dose: 15, cup, trace: [[0, 0, 0], [100, 240, 150], [100 + drain, 240, cup], [106 + drain, 240, cup]] });
+  assert.equal(J.diagnose(b('c', 0, 20), [b('a', 2, 20)]).need, 1);
+  const past = [b('a', 2, 20), b('d', 1, 22)];
+  assert.deepEqual(J.diagnose(b('c', 0, 21), past).notes, []);
+  assert.deepEqual(J.diagnose(b('c', 0, 45), past).notes, [{ key: 'slow', by: 24 }]);
+  assert.deepEqual(J.diagnose(b('c', 0, 6), past).notes, [{ key: 'fast', by: 15 }]);
+  assert.deepEqual(J.diagnose(b('c', 0, 21, 190), past).notes, [{ key: 'kept', by: 20 }]);
+  assert.equal(J.diagnose({ ...b('c', 0, 21), status: 'stopped' }, past), null);
+});
+
+test('한 달 결산은 그 달의 잔과 산 원두만 센다', () => {
+  const beans = [{ id: 'a', name: '가', price: 20000, grams: 200, boughtAt: iso(3) }, { id: 'b', name: '나', price: 0, grams: 200, boughtAt: iso(2) }];
+  const m = J.month(beans, [brew({ taste: 0, title: 'x', beanName: '가' }), brew({ title: 'y', beanName: '가' }), brew({ at: iso(40), title: 'z' })], '2026-12');
+  assert.deepEqual([m.cups, m.grams, m.spent, m.unpriced, m.drunk, m.recipe.key, m.length, m.first], [2, 30, 20000, 1, 3000, 'x', 31, 2]);
+});
+
+test('추천은 새로 맞춘 분쇄도와 좋았던 레시피를 먼저, 겨울 아이스와 모자란 원두는 뒤로 둔다', () => {
+  const recipes = [{ slug: 'ice', ice: 80, config: { dose: 16 } }, { slug: 'x', config: { dose: 16 } }, { slug: 's', config: { dose: 15 } }];
+  const go = (bean, brews) => J.recommend({ recipes, bean, brews, now: NOW });
+  assert.equal(go(null, []).slug, 'x');
+  assert.deepEqual(go({ id: 'a', left: 100, grinds: {} }, [brew({ at: iso(1), taste: 0 })]).why, ['liked']);
+  assert.equal(go({ id: 'a', left: 100, grinds: { s: 57 } }, [brew({ at: iso(1), taste: -1 })]).why[0], 'retry');
+  assert.equal(go({ id: 'a', left: 5, grinds: {} }, []), null);
+});
+
+test('맛 대결 전적을 세고 다른 기기와 합친다', () => {
+  const d = (id, votes) => ({ id, at: iso(0), a: 'p', b: 'q', aTitle: 'P', bTitle: 'Q', votes });
+  const t = J.standings([d('1', [2, 0]), d('2', [1, 1]), d('3', [0, 1]), d('4', [1, 0])]);
+  assert.deepEqual([t[0].slug, t[0].win, t[0].draw, t[0].lose], ['p', 2, 1, 1]);
+  const out = J.merge({ beans: [], brews: [], duels: [d('1', [2, 0])] }, J.exportText({ beans: [], brews: [], duels: [d('1', [2, 0]), d('2', [1, 1])] }), iso(0));
+  assert.equal(out.duels.length, 2);
+});

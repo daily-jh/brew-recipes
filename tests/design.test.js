@@ -1,7 +1,7 @@
-// DESIGN.md 의 표와 src/index.html 의 실제 CSS를 대조한다.  사용법: node --test tests/
+// DESIGN.md 의 표와 src/style.css를 대조한다.  사용법: node --test tests/
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), path = require('path');
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
-const css = read('src/index.html'), doc = read('DESIGN.md');
+const css = read('src/style.css'), doc = read('DESIGN.md');
 const recipes = JSON.parse(read('dist/recipes.json'));
 
 const block = sel => {

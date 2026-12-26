@@ -29,6 +29,7 @@ class BuildIntegrityTest(unittest.TestCase):
         dist = ROOT / "dist"
         for rel in (
             "index.html",
+            "style.css",
             "app.js",
             "ble.js",
             "ai.js",
