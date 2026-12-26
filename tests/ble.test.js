@@ -66,27 +66,31 @@ test('머신에서 캡처한 알림을 읽고, 상태와 저울을 섞지 않는
 });
 
 // ---- 가짜 머신: 받은 명령에 상태 알림으로 답한다 ----
-function rig({ states = {}, start = '2027-01-04T07:00:00', silent = false } = {}) {
-  const sent = [], listeners = {}, clock = { t: new Date(start).getTime() };
-  const status = { startNotifications: async () => {}, addEventListener: (_, fn) => { status.fn = fn; }, removeEventListener: () => { status.fn = null; } };
+function rig({ states = {}, start = '2027-01-04T07:00:00', silent = false, writeWay = 'writeValueWithoutResponse', notifyFails = 0, notMachine = false, cancel = false } = {}) {
+  const sent = [], asked = [], listeners = {}, clock = { t: new Date(start).getTime() };
+  const status = { startNotifications: async () => { if (notifyFails-- > 0) throw new Error('notify busy'); }, addEventListener: (_, fn) => { status.fn = fn; }, removeEventListener: () => { status.fn = null; } };
   const say = state => status.fn && status.fn({ target: { value: bytes(`580207571f10000000c1${state.toString(16).padStart(2, '0')}0000000000`) } });
-  const command = { properties: { write: true }, writeValueWithResponse: async frame => {
+  const raw = h => status.fn({ target: { value: bytes(h) } });
+  const command = { properties: { write: true, writeWithoutResponse: true },
+    // 실제 머신처럼 '응답 있는 쓰기'는 거절한다
+    writeValueWithResponse: async () => { throw new Error('CBATTErrorDomain Code=14'); },
+    [writeWay]: async frame => {
     sent.push(hex(frame));
     const reply = states[frame[3]] ?? { 0x56: 0x01, 0x41: 0x1F, 0x44: 0x1F, 0x42: 0x22 }[frame[3]];
     if (reply && !silent) say(reply);
   } };
   const gatt = { connected: false, connects: 0, down: false,
-    connect: async () => { gatt.connects++; if (gatt.down) throw new Error('꺼짐'); gatt.connected = true; return { getPrimaryService: async () => ({ getCharacteristic: async id => id.includes('ffe1') ? command : status }) }; },
+    connect: async () => { gatt.connects++; if (gatt.down) throw new Error('꺼짐'); gatt.connected = true; return { getPrimaryService: async () => { if (notMachine) throw Object.assign(new Error('no service'), { name: 'NotFoundError' }); return { getCharacteristic: async id => id.includes('ffe1') ? command : status }; } }; },
     disconnect: () => { gatt.connected = false; } };
   const device = { name: 'XBLOOM TEST', gatt, addEventListener: (type, fn) => { listeners[type] = fn; }, removeEventListener() {} };
   const drop = () => { gatt.connected = false; listeners.gattserverdisconnected(); };
   const hooks = { onSleep: null };
   const c = createController({
-    nav: { userAgent: 'Bluefy', bluetooth: { requestDevice: async () => device } }, doc: null, now: () => clock.t,
+    nav: { userAgent: 'Bluefy', bluetooth: { requestDevice: async opts => { asked.push(opts); if (cancel) throw Object.assign(new Error('cancelled'), { name: 'NotFoundError' }); return device; } } }, doc: null, now: () => clock.t,
     sleep: async ms => { if (ms >= 20000) return new Promise(() => {}); clock.t += ms; if (hooks.onSleep) hooks.onSleep(); await null; },
   });
   const commits = () => sent.filter(f => f === golden.commands.commit).length;
-  return { c, sent, clock, gatt, drop, commits, say, hooks };
+  return { c, sent, asked, clock, gatt, drop, commits, say, raw, hooks };
 }
 const HOT = golden.cases[0].config;
 const cmds = sent => sent.map(f => f.slice(6, 8));
@@ -239,4 +243,41 @@ test('아이폰 Safari / Bluefy 감지 및 Bluefy 딥링크·예약 시각 계�
   assert.equal(d.getMinutes(), 0);
   assert.equal(formatCountdown(3665000), '1시간 01분 05초');
   assert.equal(formatCountdown(28000), '00:28');
+});
+
+test('머신이 거절하는 쓰기 방식은 쓰지 않고, 브라우저에 있는 방식으로 연결한다', async () => {
+  for (const writeWay of ['writeValueWithoutResponse', 'writeValue']) {
+    const m = rig({ writeWay });
+    assert.equal(await m.c.connect(), 'XBLOOM TEST');
+    assert.equal(m.asked[0].acceptAllDevices, true);
+    assert.deepEqual(cmds(m.sent), ['a4', '56']);
+    assert.equal((await m.c.sendBrew(HOT)).confirmed, true);
+    assert.equal(m.commits(), 1);
+  }
+  const none = rig({ writeWay: 'x' });
+  await assert.rejects(none.c.connect(), /명령을 보내지 못했어요.*Code=14/);
+  assert.equal(none.c.getState().connected, false);
+});
+
+test('상태 알림은 다시 해 보고, 끝내 안 되면 연결됐다고 하지 않는다', async () => {
+  const slow = rig({ notifyFails: 2 });
+  await slow.c.connect();
+  assert.equal(slow.c.getState().connected, true);
+  const dead = rig({ notifyFails: 9 });
+  await assert.rejects(dead.c.connect(), /상태를 받지 못했어요/);
+  assert.equal(dead.c.getState().connected, false);
+});
+
+test('다른 기기를 고른 것과 선택을 취소한 것을 다르게 알려 준다', async () => {
+  await assert.rejects(rig({ notMachine: true }).c.connect(), /xBloom Studio가 아니에요/);
+  await assert.rejects(rig({ cancel: true }).c.connect(), /취소/);
+});
+
+test('알림 하나에 붙어 온 여러 프레임을 모두 읽는다', async () => {
+  const m = rig();
+  await m.c.connect();
+  m.raw('580207155010000000c12d7262430000' + '580207571f10000000c10c0000000000');
+  const t = m.c.getState().telemetry;
+  assert.equal(t.weightGrams, 226.4);
+  assert.equal(t.stateKey, 'no_water');
 });
