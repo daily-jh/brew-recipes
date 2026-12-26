@@ -205,6 +205,34 @@ label{display:block;font-weight:600;margin-bottom:6px}
 }
 @media(hover:hover){.recipe:hover .flow path{fill-opacity:.42}.btn:hover{filter:brightness(1.12)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.home-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.home-heading a{margin-left:auto;display:inline-flex;align-items:center;min-height:44px;color:var(--soft);font-size:14px}
+.home-heading h1{margin:0}
+.quick{grid-template-columns:repeat(3,1fr);margin:6px 0}
+.quick a{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px}
+.quick i{width:22px;height:22px;border:0;background:none}.quick svg{width:20px;height:20px}
+.portal .block:not(.pickup){background:transparent;border:0;border-top:1px solid var(--line);border-radius:0}
+#recipe-sheet{width:min(100%,520px);max-width:100%;max-height:86dvh;overflow:auto;margin:auto auto 0;padding:0;border:0;border-radius:20px 20px 0 0;background:var(--card);color:var(--ink)}
+#recipe-sheet::backdrop{background:#12201ac2}
+.sheet-inner{padding:20px 20px calc(16px + env(safe-area-inset-bottom));position:relative}
+.sheet-body{--band-soft:var(--soft);--band-ink:var(--ink);--band-water:var(--water)}
+.sheet-body h2{padding-right:48px}.sheet-body p{color:var(--soft)}.sheet-body .curve{height:120px}.sheet-body .see{margin:8px 0 0}
+.sheet-inner button{position:absolute;right:12px;top:8px;width:44px;height:44px;font-family:inherit;font-size:24px;line-height:1;background:none;color:var(--ink);border:0;cursor:pointer}
+#notice:not(:empty){position:fixed;bottom:calc(var(--tabs) + env(safe-area-inset-bottom) + 8px);left:50%;transform:translateX(-50%);width:max-content;max-width:90%;padding:8px 16px;border-radius:8px;background:var(--ink);color:var(--bg);z-index:6}
+@media(max-width:799px){
+ .portal{gap:6px;padding-top:max(4px,env(safe-area-inset-top))}
+ .portal .pickup{display:none}.portal .block{padding:8px 0}
+ .recipe{min-height:46px;align-items:center;padding:3px 8px;grid-template-columns:minmax(0,1fr) 62px}
+ .recipe strong{font-size:16px}.recipe>span{padding:0}.recipe .meta{font-size:13px}
+ .recipe .flow{height:25px}.all .title{min-height:30px}.all .title .small{font-size:12px}
+}
+@media(prefers-reduced-motion:no-preference){
+ #recipe-sheet[open]{animation:sheet-in .2s ease-out}#view>*,#notice:not(:empty){animation:appear .16s ease-out}
+ .quick a,.recipe,.btn,#tabs a{transition:transform .1s ease,background-color .1s ease}
+ :is(.quick a,.recipe,.btn,#tabs a):active{transform:scale(.98)}
+ @keyframes sheet-in{from{transform:translateY(40%);opacity:.3}}
+ @keyframes appear{from{opacity:.6}}
+}
 </style>
 </head>
 <body>
@@ -214,6 +242,8 @@ label{display:block;font-weight:600;margin-bottom:6px}
 <a href="#account" data-tab="connect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 .400l3-3a4 4 0 0 0-5.700-5.700l-1.300 1.300M14 10a4 4 0 0 0-6-.400l-3 3a4 4 0 0 0 5.700 5.700l1.300-1.300"/></svg>연결</a></div></nav>
 <main><div id="view"><noscript>JavaScript를 켜면 레시피를 볼 수 있어요.</noscript></div>
 <section id="bean-shops" class="in" hidden></section></main>
+<dialog id="recipe-sheet" aria-labelledby="sheet-title"><div class="sheet-inner"><button type="button" data-dismiss autofocus aria-label="닫기">×</button><div class="sheet-body"></div></div></dialog>
+<div role="status" id="notice"></div>
 <script type="application/json" id="data">__DATA__</script>
 <script src="logic.js"></script>
 <script src="account.js"></script>

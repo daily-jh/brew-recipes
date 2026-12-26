@@ -65,13 +65,14 @@
 
   const AI = 'https://claude.ai/artifact/NKQzASmYVfzgHmti58Q7F8';
   const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
-  const SHORTCUTS = [
+  const destinations = [
     { name: '계정 연동', href: '#account', words: '로그인 등록 xbloom 앱 연결 비밀번호', icon: '<circle cx="12" cy="8.5" r="3.800"/><path d="M4.500 20c1-4 4-5.500 7.500-5.500s6.500 1.500 7.500 5.5"/>' },
     { name: 'AI 레시피', href: AI, words: '내 원두로 만들기 추천 인공지능 claude', icon: '<path d="M11 4l1.800 5.200L18 11l-5.200 1.800L11 18l-1.800-5.200L4 11l5.200-1.800zM18.500 15.500v5M16 18h5"/>' },
     { name: '예약 추출', href: '#schedule', words: '시간 알람 아침 pc 스케줄', icon: '<circle cx="12" cy="13" r="7.5"/><path d="M12 8.500V13l3 2M4 5l3-2M20 5l-3-2"/>' },
     { name: '원두 구매', href: '#beans', words: '로스터리 판매처 네이버 스토어 쇼핑', icon: '<path d="M5 8h14l-1 12H6zM9 8V6.500a3 3 0 0 1 6 0V8"/>' },
     { name: '결과 연결', href: '#connect', words: 'colab 코랩 공유 링크 붙여 넣기 json zip 내려받기', icon: '<path d="M8 5H6v15h12V5h-2M9 3.500h6v3H9zM9 13l2 2 4-4"/>' },
   ];
+  const shortcuts = destinations.filter(s => !['#account', '#beans'].includes(s.href));
   const out = href => /^https?:/.test(href) ? ' target="_blank" rel="noopener"' : '';
   const naver = q => `https://search.naver.com/search.naver?query=${encodeURIComponent(q)}`;
 
@@ -80,7 +81,7 @@
   const INDEX = [
     ...recipes.map(r => ({ name: r.title, note: `${r.config.dose}g ${r.water}ml, 분쇄도 ${r.config.grinderSize}`, href: `#${r.slug}`, kind: '레시피',
       words: [r.tag, r.config.theName, `원두 ${r.config.dose}g`, `물 ${r.water}ml`, `분쇄도 ${r.config.grinderSize}`, `rpm ${r.config.rpm}`, r.ice ? `얼음 ${r.ice}g 아이스` : '핫 뜨거운', ...r.config.pourList.map(p => `${p.temperature}도 ${p.temperature}°c`)].join(' ') })),
-    ...SHORTCUTS.map(s => ({ ...s, note: '', kind: '바로가기' })),
+    ...destinations.map(s => ({ ...s, note: '', kind: '바로가기' })),
     ...(window.BrewShops || []).map(s => ({ name: s.name, note: s.note || '', href: s.url, kind: s.kind, words: `원두 구매 로스터리 ${s.url.split('/')[3] || ''}` })),
   ].map(i => ({ ...i, text: plain(`${i.name} ${i.note} ${i.words} ${i.kind}`) }));
 
@@ -97,10 +98,10 @@
 
   function list() {
     const r = recipes.find(x => x.slug === last) || recipes[0], count = recipes.filter(linked).length, shops = window.BrewShops || [];
-    return `<div class="in portal"><header class="find"><h1 tabindex="-1">지훈의 브루 레시피</h1>
+    return `<div class="in portal"><header class="find"><div class="home-heading"><h1 tabindex="-1">지훈의 브루 레시피</h1><a href="https://daily-jh.github.io/jh-hq/">비서실 ↗</a></div>
         <form id="search" role="search"><input id="q" type="search" enterkeyhint="search" autocomplete="off" aria-label="레시피, 원두, 로스터리 검색" placeholder="레시피, 원두, 로스터리 검색">
           <button aria-label="검색">${icon('<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.500 15.500L21 21"/>')}</button><div id="found" hidden></div></form>
-        <nav class="quick" aria-label="바로가기">${SHORTCUTS.map(s => `<a href="${s.href}"${out(s.href)}><i>${icon(s.icon)}</i>${s.name}</a>`).join('')}</nav></header>
+        <nav class="quick" aria-label="바로가기">${shortcuts.map(s => `<a href="${s.href}"${out(s.href)}><i>${icon(s.icon)}</i>${s.name}</a>`).join('')}</nav></header>
       <section class="block pickup" aria-label="고른 레시피"><div class="title"><h2>${esc(r.title)}</h2>${more('#' + r.slug, '자세히')}</div><p>${esc(r.tag)}</p>${facts(r)}${curve(r)}${next(r)}</section>
       <section class="block all"><div class="title"><h2>레시피</h2><span class="small soft">그래프는 시간에 따라 쌓이는 물</span></div>
         <ul>${recipes.map(x => `<li><button type="button" class="recipe" data-pick="${x.slug}" aria-pressed="${x === r}"><span><strong>${esc(x.title)}</strong>
@@ -113,11 +114,28 @@
         <ul>${shops.slice(0, 9).map(s => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a></li>`).join('')}</ul></section>` : ''}</div>`;
   }
 
+  const sheet = document.getElementById('recipe-sheet');
+  sheet.addEventListener('click', event => {
+    if (event.target.closest('[data-dismiss], a') || event.target === sheet) sheet.close();
+  });
+  let noticeTimer;
+  function notify(message) {
+    const notice = document.getElementById('notice');
+    notice.textContent = message;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { notice.textContent = ''; }, 4000);
+  }
+
   function pick(slug) {
     last = slug; write(LAST, slug); render();
     view.querySelector(`[data-pick="${slug}"]`).focus({ preventScroll: true });
-    const at = view.querySelector('.pickup').getBoundingClientRect().top;
-    if (at < 0) scrollTo({ top: scrollY + at - 72, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    if (matchMedia('(max-width:799px)').matches) {
+      const recipe = recipes.find(item => item.slug === slug);
+      sheet.querySelector('.sheet-body').innerHTML = `<h2 id="sheet-title">${esc(recipe.title)}</h2><p>${esc(recipe.tag)}</p>${facts(recipe)}${curve(recipe)}${next(recipe)}${more('#' + slug, '레시피 자세히')}`;
+      sheet.showModal();
+    } else {
+      view.querySelector('.pickup').scrollIntoView({block:'nearest'});
+    }
   }
 
   function action(r) {
@@ -274,9 +292,11 @@
       const r = recipes.find(x => x.slug === route());
       if (e.target.checked) brewed[r.slug] = r.fingerprint; else delete brewed[r.slug];
       write(BREWED, brewed);
+      notify(canStore ? (e.target.checked ? '추출 확인을 저장했어요' : '추출 확인을 해제했어요') : '이 기기에 저장하지 못했어요');
     }
   });
   addEventListener('hashchange', () => {
+    if (sheet.open) sheet.close();
     if (route() !== 'connect') report = null;
     show();
   });
