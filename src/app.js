@@ -81,6 +81,7 @@
       ${r.original ? `<details><summary>${r.original.water}ml 원본과 달라진 점</summary><p>${esc(r.original.reason)}</p>
         <p>원본 푸어: ${r.original.config.pourList.map(p => p.volume).join(' · ')}ml<br>조정안 푸어: ${c.pourList.map(p => p.volume).join(' · ')}ml</p>
         ${preview ? '' : `<a class="link" href="configs/${r.slug}-original.json" download>원본 JSON</a>`}</details>` : ''}
+      <details><summary>예약 추출</summary><p class="small soft">집 PC에서 예약 프로그램을 켜 두고, 같은 와이파이에서 쓸 수 있어요.</p><div id="schedule"></div></details>
       <h2>기록</h2><label class="check"><input type="checkbox" id="brewed" ${done ? 'checked' : ''}>머신에서 추출까지 확인했어요</label>
       ${preview ? '' : '<button class="link" id="share">레시피 페이지 공유</button>'}`;
   }
@@ -115,6 +116,7 @@
   function render() {
     const name = route(), r = recipes.find(x => x.slug === name);
     view.innerHTML = r ? detail(r) : name === 'connect' ? connect() : list();
+    if (r) brewSchedule(document.getElementById('schedule'), { title: r.title, config: r.config, ice: r.ice || 0 });
     document.getElementById('bean-shops').hidden = Boolean(r) || name === 'connect';
     document.title = r ? `${r.title} · 지훈의 브루 레시피` : '지훈의 브루 레시피';
   }

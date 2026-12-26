@@ -37,7 +37,7 @@ RECIPES = [
             [40, 100, 100], [93] * 3, [3.5] * 3, [SPIRAL, SPIRAL, CIRCLE], [35, 30, 0], before=[1])),
     },
     {
-        "slug": "via-ice", "title": "VIA ICE Sweet", "tag": "ICE", "water": 160,
+        "slug": "via-ice", "title": "VIA ICE Sweet", "tag": "ICE", "water": 160, "ice": 80,
         "notes": ["서버에 얼음 80g을 미리 담아 주세요. 얼음은 추출수 160ml에 포함되지 않아요."],
         "config": _config("VIA ICE · Sweet", 16, 10, 58, 80, _pours(
             [40] * 4, [93] * 4, [3.5] * 4, [SPIRAL, SPIRAL, SPIRAL, CIRCLE], [35, 30, 25, 0], before=[1])),

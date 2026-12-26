@@ -6,9 +6,13 @@
 - `theName`은 계정의 기존 항목을 찾는 열쇠이므로 바꾸지 않는다.
 - 검사: `XBLOOM_CLI=<비공식 CLI 폴더> python3 -m unittest discover tests` 후 `node --test tests/*.test.js`
 
+## 배포
+
+커밋한 뒤 `./publish.sh`를 실행하면 `dist/`가 `gh-pages` 브랜치로 올라가고 https://daily-jh.github.io/brew-recipes/ 에 반영된다.
+
 ## dist/recipes.json
 
-레시피 배열. 항목마다 `slug`, `title`(화면 이름), `tag`, `water`(총 추출수 ml), `notes`, `fingerprint`(설정 지문), `config`, 선택적으로 `original`(조정 전 이력, 등록에 쓰지 않음).
+레시피 배열. 항목마다 `slug`, `title`(화면 이름), `tag`, `water`(총 추출수 ml), `ice`(서버에 담는 얼음 g, 있을 때만), `notes`, `fingerprint`(설정 지문), `config`, 선택적으로 `original`(조정 전 이력, 등록에 쓰지 않음).
 
 `config`는 CLI 입력 형식이다. `dose` g, `grandWater`는 비율의 뒤 숫자, `grinderSize`, `rpm`, `cupType` 2=Omni, `pourList[]`는 `volume` ml, `temperature` °C, `flowRate` ml/s, `pattern` 1 중앙/2 원형/3 나선, `pausing` 해당 푸어가 끝난 뒤 쉬는 초, `isEnableVibrationBefore/After` 1 켬/2 끔.
 

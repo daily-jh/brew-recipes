@@ -56,6 +56,7 @@
     "title": "VIA ICE Sweet",
     "tag": "ICE",
     "water": 160,
+    "ice": 80,
     "notes": [
       "서버에 얼음 80g을 미리 담아 주세요. 얼음은 추출수 160ml에 포함되지 않아요."
     ],
