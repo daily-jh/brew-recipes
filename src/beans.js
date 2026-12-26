@@ -1,6 +1,6 @@
 /* 원두 구매 링크 섹션.
-   사용법: 넣을 위치에 id="bean-shops"인 빈 section을 두고 이 파일을 불러온다. HTML 안에 그대로 붙여 넣어도 된다.
-   판매처를 바꾸려면 SHOPS만 수정한다. url은 각 로스터리 공식몰의 원두 목록이며 2026-12-26에 열어 확인했다. */
+   사용법: 넣을 위치에 id="bean-shops"인 빈 section을 두고 이 파일을 불러온다.
+   모양은 index.html 의 '원두' 스타일이 정한다. 판매처를 바꾸려면 SHOPS만 수정한다. url은 각 로스터리 공식몰의 원두 목록이며 2026-12-26에 열어 확인했다. */
 (function () {
   const SHOPS = [
     { name: '프릳츠', note: '블렌드와 싱글오리진, 디카페인', url: 'https://fritz.co.kr/product/list.html?cate_no=48' },
@@ -10,18 +10,6 @@
     { name: '나무사이로', note: '산지별 싱글오리진과 블렌드', url: 'https://namusairo.com/category/coffee/91/' }
   ];
   const naver = q => 'https://search.naver.com/search.naver?query=' + encodeURIComponent(q);
-
-  const CSS = `
-#bean-shops{color:#26352c;margin:32px 0;font-family:inherit;line-height:1.5}
-#bean-shops h2{font-size:1.25rem;margin:0 0 4px}
-#bean-shops p{margin:0;font-size:.875rem;color:#56635a}
-#bean-shops ul{list-style:none;margin:16px 0;padding:0;border-top:1px solid #d9d2c1}
-#bean-shops li{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:12px 0;border-bottom:1px solid #d9d2c1}
-#bean-shops .bs-info{flex:1 1 180px;min-width:0}
-#bean-shops .bs-links{display:flex;gap:8px}
-#bean-shops a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid #234534;border-radius:8px;color:#234534;font-size:.875rem;font-weight:600;text-decoration:none;white-space:nowrap}
-#bean-shops a.bs-main{background:#234534;color:#fff}
-#bean-shops a:focus-visible{outline:3px solid #b8793a;outline-offset:2px}`;
 
   const el = (tag, cls, text) => {
     const n = document.createElement(tag);
@@ -41,7 +29,7 @@
   function render() {
     const root = document.getElementById('bean-shops');
     if (!root || root.childElementCount) return;
-    root.append(el('style', '', CSS), el('h2', '', '원두 구매'),
+    root.append(el('h2', '', '원두 구매'),
       el('p', '', '구매와 결제는 각 판매처에서 진행됩니다.'));
     const list = el('ul');
     for (const s of SHOPS) {
