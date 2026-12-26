@@ -22,6 +22,7 @@
     { name: '테라로사', note: '싱글오리진과 대용량', url: 'https://www.terarosa.com/product/list/?category=12' },
     { name: '나무사이로', note: '산지별 싱글오리진과 블렌드', url: 'https://namusairo.com/category/coffee/91/' }
   ];
+  window.BrewShops = [...NAVER.map(s => ({ ...s, kind: '네이버 스토어' })), ...SHOPS.map(s => ({ ...s, kind: '공식몰' }))]; // 첫 화면의 검색과 원두 칸이 함께 쓴다
   const naver = q => 'https://search.naver.com/search.naver?query=' + encodeURIComponent(q);
 
   const el = (tag, cls, text) => {
