@@ -266,7 +266,6 @@
     });
     const heroImg = skin === 'oled' ? 'img/oled-kiosk.jpg' : 'img/studio-hero.jpg';
     const sched = bleState.schedule;
-    const st = bleState.telemetry;
     const todos = [...(screens.running() ? ['<li><a href="#live"><strong>지금 커피를 내리고 있어요</strong><small>컵이 차는 모습 보기</small></a></li>'] : []), ...screens.todos(r.slug)];
 
     return `<div class="in portal">
@@ -274,72 +273,54 @@
         <div class="top-bar-left"><h1 tabindex="-1">지훈의 브루 레시피</h1></div>
         <div class="top-bar-right">
           <span id="ble-status-chip">${bleBadgeHtml()}</span>
-          ${skinSwitcher('mobile-skin')}
           <a class="hq-link" href="https://daily-jh.github.io/jh-hq/" target="_blank" rel="noopener">비서실 ↗</a>
         </div>
       </header>
 
-      <section class="search-wrap" aria-label="검색 및 빠른 실행">
+      <section class="search-wrap" aria-label="레시피 검색 및 빠른 전환">
         <form id="search" role="search">
-          <input id="q" type="search" enterkeyhint="search" autocomplete="off" value="${esc(homeQuery)}" aria-label="레시피, 원두, 분쇄도, 로스터리 검색" placeholder="레시피, 원두, 분쇄도, 로스터리 검색">
+          <input id="q" type="search" enterkeyhint="search" autocomplete="off" value="${esc(homeQuery)}" aria-label="레시피, 원두, 분쇄도, 로스터리 검색" placeholder="레시피, 원두, 분쇄도 검색">
           <button type="button" id="q-clear" aria-label="검색어 지우기" ${homeQuery ? '' : 'hidden'}>×</button>
           <button type="submit" aria-label="검색">${icon('<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>')}</button>
           <div id="found" hidden></div>
         </form>
-        <nav class="quick" aria-label="바로가기">${shortcuts.map(s => `<a href="${s.href}"${out(s.href)}><i>${icon(s.icon)}</i>${s.name}</a>`).join('')}</nav>
+        <div class="recipe-rail" aria-label="레시피 빠른 선택">
+          ${recipes.map(x => `<button type="button" class="rail-pill" data-pick="${x.slug}" data-tone="${toneOf(x)}" aria-pressed="${x.slug === r.slug}"><i class="dot" aria-hidden="true"></i>${esc(x.title)}</button>`).join('')}
+          <a class="rail-pill muted" href="#journal">추출 기록</a>
+        </div>
       </section>
 
       ${todos.length ? `<section class="todos" aria-label="오늘 챙길 것"><ul>${todos.join('')}</ul></section>` : ''}
 
-      <section class="kpi-strip" aria-label="브루잉 상태 요약">
-        <a class="kpi-card" href="#ai">
-          <span class="kpi-label">레시피 라이브러리</span>
-          <strong class="kpi-value">${recipes.length}종</strong>
-          <span class="kpi-sub">${customRecipes.length ? `기본 ${coreRecipes.length} + 내 계정·AI ${customRecipes.length}` : '공유 링크 · AI로 추가 →'}</span>
-        </a>
-        <a class="kpi-card" href="#account">
-          <span class="kpi-label">내 xBloom 연동</span>
-          <strong class="kpi-value">${count} / ${coreRecipes.length}종</strong>
-          <span class="kpi-sub">${BrewAccount.getSession() ? '로그인 유지 중 · 계정 동기화' : '계정 동기화 · 공유 가져오기'}</span>
-        </a>
-        <a class="kpi-card" href="#schedule">
-          <span class="kpi-label">다음 예약 추출</span>
-          <strong class="kpi-value">${sched ? esc(sched.time) : '미설정'}</strong>
-          <span class="kpi-sub">${sched ? esc(sched.title) : '아이폰 Bluefy · 자연어 예약'}</span>
-        </a>
-        <a class="kpi-card" href="#kiosk">
-          <span class="kpi-label">머신 BLE 상태</span>
-          <strong class="kpi-value">${bleState.connected ? esc(st ? st.stateLabel : '연결됨') : '대기 중'}</strong>
-          <span class="kpi-sub">${bleState.connected && st && st.weightGrams !== null ? `저울 ${st.weightGrams.toFixed(1)}g` : '거치 대시보드 · 온수 · 저울'}</span>
-        </a>
-      </section>
-
-      <section class="hero-card" aria-label="선택한 레시피 대시보드">
+      <section class="hero-card" data-tone="${toneOf(r)}" aria-label="고른 레시피">
         <div class="hero-main">
           <div class="hero-head">
-            <div><h2>${esc(r.title)}</h2><span class="hero-tag">${esc(r.tag)}</span></div>
+            <div class="hero-title-group">
+              <h2>${esc(r.title)}</h2>
+              <div class="hero-tags"><span class="hero-tag">${esc(r.tag)}</span>${screens.beanLine()}</div>
+            </div>
             ${more('#' + r.slug, '자세히')}
           </div>
-          ${screens.beanLine()}
           ${facts(r)}
           ${screens.tunedNote(r)}
           ${compareControl(r)}
           ${curve(r, cmp)}
-          <div class="btn-row">
-            <button type="button" class="btn main" data-ble-brew="${r.slug}">바로 추출</button>
-            <a class="btn subtle" href="#schedule?recipe=${r.slug}">예약 추출</a>
-            <a class="btn subtle" href="#ai?dial=${r.slug}">AI 맛 조정</a>
-            ${!isCustom(r) ? (linked(r) ? openLink(r, 'subtle') : `<a class="btn subtle" href="#account-${r.slug}">계정 등록</a>`) : ''}
+          <button type="button" class="btn main" data-ble-brew="${r.slug}">바로 추출</button>
+          <div class="sub-actions">
+            <a href="#schedule?recipe=${r.slug}">예약 추출</a>
+            <a href="#ai?dial=${r.slug}">AI 맛 조정</a>
+            <button type="button" data-demo="${r.slug}">추출 미리 보기</button>
+            ${!isCustom(r) ? (linked(r) ? `<a href="${esc(links[r.slug].url)}" target="_blank" rel="noopener">xBloom 앱 ↗</a>` : `<a href="#account-${r.slug}">계정 등록</a>`) : ''}
           </div>
         </div>
         <div class="hero-media">
-          <img id="hero-visual" src="${heroImg}" alt="xBloom Studio 푸어오버 브루어 스튜디오 이미지" width="960" height="720">
+          <img id="hero-visual" src="${heroImg}" alt="xBloom Studio 스튜디오 사진" width="960" height="720">
           <div class="hero-caption">
             <div>
-              <strong>${bleState.connected ? esc(bleState.deviceName || 'xBloom Studio') : 'xBloom Studio · 아이폰 BLE'}</strong>
-              <small id="hero-sched-text">${sched ? `${esc(sched.time)} · ${esc(sched.title)} 예약 대기 중` : 'Bluefy 거치 모드에서 PC 없이 예약 추출'}</small>
+              <strong>${bleState.connected ? esc(bleState.deviceName || 'xBloom Studio') : 'xBloom Studio'}</strong>
+              <small id="hero-sched-text">${sched ? `${esc(sched.time)} · ${esc(sched.title)} 예약됨` : bleState.connected ? '블루투스 연결됨 · 바로 추출 가능' : '아이폰 Bluefy로 바로 추출 · 예약'}</small>
             </div>
-            <a class="chip" href="#kiosk">거치 화면 →</a>
+            <a class="chip" href="#kiosk">거치</a>
           </div>
         </div>
       </section>
@@ -357,24 +338,20 @@
           </div>
         </div>
         ${filteredRecipes.length
-          ? `<ul>${filteredRecipes.map(x => `<li><button type="button" class="recipe" data-pick="${x.slug}" aria-pressed="${x.slug === r.slug}"><span><strong>${esc(x.title)}${isCustom(x) ? ` <span class="badge ${esc(x.source)}">${x.source === 'ai' ? 'AI' : x.source === 'shared' ? '공유' : '클라우드'}</span>` : ''}</strong>
+          ? `<ul>${filteredRecipes.map(x => `<li><button type="button" class="recipe" data-pick="${x.slug}" data-tone="${toneOf(x)}" aria-pressed="${x.slug === r.slug}"><span><strong><i class="dot" aria-hidden="true"></i>${esc(x.title)}${isCustom(x) ? ` <span class="badge ${esc(x.source)}">${x.source === 'ai' ? 'AI' : x.source === 'shared' ? '공유' : '클라우드'}</span>` : ''}</strong>
             <span class="meta"><span>${x.config.dose}g</span><span>${x.water}ml</span><span>분쇄 ${x.config.grinderSize}</span>${!isCustom(x) ? `<span class="state ${state(x)}">${linked(x) ? '연결됨' : STATE[state(x)]}</span>` : ''}</span></span>${flow(x, maxTime, maxWater)}</button></li>`).join('')}</ul>`
           : `<p class="small soft" style="padding:18px 0">${listFilter === 'custom' && !homeQuery ? '아직 가져온 계정·AI 레시피가 없어요. <a href="#ai?tab=import">공유 링크나 AI 결과 바로 가져오기</a>' : `‘${esc(homeQuery)}’에 맞는 레시피가 없어요. <button type="button" class="link" id="reset-filter">전체 레시피 보기</button>`}</p>`}
       </section>
 
       <div class="side">
-      <section class="block mine">
-        <div class="title"><h2>내 xBloom 계정</h2>${more('#account', '관리 · 가져오기')}</div>
-        <p style="margin-top:6px"><b>${count}</b> / ${coreRecipes.length}종 앱에서 바로 열기</p>
-        <div class="meter" aria-hidden="true">${coreRecipes.map((_, i) => `<i class="${i < count ? 'on' : ''}"></i>`).join('')}</div>
-        <div class="btn-row" style="margin-top:12px">
-          <a class="btn subtle" href="#account">계정·공유 가져오기</a>
-          <a class="btn subtle" href="#ai">AI 레시피 만들기</a>
-        </div>
-      </section>
-
-${screens.recent()}
-<div class="block order">${pours(r)}</div></div>
+        ${screens.recent()}
+        <div class="block order">${pours(r)}</div>
+        <section class="block mine">
+          <div class="title"><h2>내 xBloom</h2>${more('#account', BrewAccount.getSession() ? '로그인 유지 중' : '관리')}</div>
+          <p class="small soft" style="margin-top:4px"><b>${count}</b> / ${coreRecipes.length}종 앱 연동됨</p>
+          <div class="meter" aria-hidden="true">${coreRecipes.map((_, i) => `<i class="${i < count ? 'on' : ''}"></i>`).join('')}</div>
+        </section>
+      </div>
     </div>`;
   }
 
@@ -470,18 +447,18 @@ ${screens.recent()}
       <div class="in body">
         <div class="do">
           <div class="block stack">
+            <button type="button" class="btn main" data-ble-brew="${baseRecipe.slug}">지금 추출</button>
             <div class="btn-row">
-              <button type="button" class="btn main" data-ble-brew="${baseRecipe.slug}">지금 추출</button>
               <a class="btn subtle" href="#schedule?recipe=${baseRecipe.slug}">예약</a>
+              <button type="button" class="btn subtle" data-demo="${baseRecipe.slug}">추출 미리 보기</button>
             </div>
-            <button type="button" class="btn subtle" data-demo="${baseRecipe.slug}">추출 과정 미리 보기</button>
-            <a class="btn subtle" href="#ai?dial=${baseRecipe.slug}">AI 맛 피드백으로 미세조정</a>
             <div class="scaler">
               <span class="small soft">용량 스케일러</span>
               <div class="seg" role="group" aria-label="레시피 배율">
                 ${[0.75, 1, 1.25].map(f => `<button type="button" class="seg-btn" data-scale="${f}" aria-pressed="${detailScale === f}">×${f}</button>`).join('')}
               </div>
             </div>
+            <div class="sub-actions"><a href="#ai?dial=${baseRecipe.slug}">AI 맛 피드백으로 미세조정 →</a></div>
           </div>
           <div class="block stack">
             ${state(baseRecipe) === 'none' ? '' : stateLabel(baseRecipe)}
@@ -741,11 +718,9 @@ ${screens.recent()}
                     <label class="check"><input type="checkbox" required> 필터·드리퍼·서버${r.ice ? `(얼음 ${r.ice}g)` : ''}를 올려두었어요</label>
                     <label class="check"><input type="checkbox" required> 아이폰을 충전기에 꽂고 자동 잠금을 ‘안 함’으로 바꿨어요</label>
                   </div>
-                  <p class="small soft">자동 잠금은 설정 → 디스플레이 및 밝기에 있어요. Bluefy를 닫거나 화면을 끄면 예약이 실행되지 않아요. 반복 예약도 추출할 때마다 준비 확인을 다시 받아요.</p>
-                  <div class="btn-row">
-                    <button type="submit" class="btn main">예약 시작 · 야간 거치 켜기</button>
-                    <button type="button" class="btn subtle" data-ble-brew="${r.slug}">지금 바로 추출</button>
-                  </div>
+                  <details><summary>자동 잠금 · 반복 예약 안내</summary><p class="small soft">자동 잠금은 아이폰 설정 → 디스플레이 및 밝기에 있어요. Bluefy를 닫거나 화면을 끄면 예약이 실행되지 않아요. 반복 예약도 추출할 때마다 준비 확인을 다시 받아요.</p></details>
+                  <button type="submit" class="btn main">예약 시작 · 야간 거치 켜기</button>
+                  <div class="sub-actions"><button type="button" data-ble-brew="${r.slug}">예약 없이 지금 바로 추출</button></div>
                 </form>
               </section>
             ` : schedMode === 'shortcut' ? `
