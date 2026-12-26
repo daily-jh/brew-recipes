@@ -10,12 +10,13 @@
 
 - **3종 디자인 스킨**: 상단 바 또는 거치 화면에서 `스튜디오`(애플·구글·네이버 스타일 라이트), `포레스트`(시그니처 크림·딥그린), `OLED`(야간 거치용 딥블랙) 스킨을 전환할 수 있으며 `localStorage`(`brew-skin`)에 저장된다.
 - **주요 경로**:
-  - `#` — 프로 대시보드(인페이지 검색 필터, 선택 레시피 히어로, 2종 레시피 물줄기 오버레이 비교, 내 xBloom 진행률, 푸어 순서, 원두 바로가기)
-  - `#<slug>` — 레시피 상세(용량 스케일러 `×0.75 / ×1.0 / ×1.25`, BLE 바로 추출, 예약 이동, 2종 비교, 추출 확인)
-  - `#schedule` — 아이폰 단독 예약 추출 허브(Bluefy 야간 거치 자동 예약, iOS 단축어 `bluefy://` 1탭 자동화, 기존 PC bleUI 2.5.0 연동)
+  - `#` — 프로 대시보드(KPI 요약 스트립, 인페이지 검색 필터, 선택 레시피 히어로, 호버 텔레메트리 + 2종 레시피 물줄기 오버레이 비교, 기본/내 계정·AI 필터, 푸어 순서, 원두 바로가기)
+  - `#<slug>` — 레시피 상세(용량 스케일러 `×0.75 / ×1.0 / ×1.25`, BLE 바로 추출, 예약 이동, AI 맛 조정, 2종 비교, 추출 확인)
+  - `#ai` — AI 스튜디오(원두→Claude/ChatGPT/Gemini 프롬프트 원클릭 연동, xBloom 공유 링크·AI JSON 즉시 가져오기, 맛 피드백 즉시 미세조정)
+  - `#schedule` — 아이폰 단독 예약 추출 허브(자연어 예약 파서, Bluefy 야간 거치 자동 예약, iOS 단축어 `bluefy://` 1탭 자동화, 기존 PC bleUI 2.5.0 연동)
   - `#kiosk` — 거치식 대시보드 v2(`xBloom-bleUI 2.5.0` 구조 차용: 빠른 추출 3슬롯, 온수 `40–95°C`, 실시간 저울·영점, 1탭 비상 정지, 야간 OLED 시계 대기 화면)
   - `#beans` — AI 레시피 생성 및 로스터리 필터/검색 디렉토리
-  - `#account` / `#connect` — xBloom 계정 직접 연동 및 Colab/JSON 결과 연결
+  - `#account` / `#connect` — 로그인 없이 공유 링크(`share-h5.xbloom.com`) 레시피 가져오기, xBloom 계정 로그인 시 내 계정의 다른 레시피 일괄/개별 대시보드 가져오기, Colab/JSON 결과 연결
 
 ## 아이폰 단독 자동화 (PC · 서버 없이)
 
@@ -27,7 +28,7 @@
 
 ## 계정 연동 및 보안
 
-`src/account.js`가 브라우저에서 xBloom 서버(`https://client-api.xbloom.com`)로 직접 로그인하고 등록한다. 비밀번호와 세션은 저장하지 않으며 `src/index.html`의 Strict CSP(`default-src 'none'; script-src 'self'; connect-src https://client-api.xbloom.com`)와 외부 스크립트 배제 원칙을 유지한다.
+`src/account.js`가 브라우저에서 xBloom 서버(`https://client-api.xbloom.com`)로 직접 로그인하고 등록한다. 비밀번호는 저장하지 않으며, **로그인 상태 유지**를 켜면 세션 토큰(`memberId`, `token`)만 `localStorage`(`brew-xbloom-session`)에 보관해 재로그인 없이 유지되고 로그아웃 또는 만료 시 즉시 삭제된다. `src/index.html`의 Strict CSP(`default-src 'none'; script-src 'self'; connect-src https://client-api.xbloom.com`)와 외부 스크립트 배제 원칙을 유지한다.
 
 ## 글꼴
 
@@ -44,4 +45,4 @@ python3 src/fonts/subset.py <PretendardVariable.woff2>
 
 ## 브라우저 저장소
 
-`brew-links`(예전 값, 읽기만 함), `brew-links-v2`(링크와 검증 상태), `brew-extracted`(머신 추출 확인), `brew-last`(마지막으로 고른 레시피), `brew-skin`(디자인 스킨), `brew-kiosk-pins`(거치 빠른 추출 3슬롯), `brew-ble-log`(BLE 실행 기록).
+`brew-links`(예전 값, 읽기만 함), `brew-links-v2`(링크와 검증 상태), `brew-extracted`(머신 추출 확인), `brew-last`(마지막으로 고른 레시피), `brew-skin`(디자인 스킨), `brew-kiosk-pins`(거치 빠른 추출 3슬롯), `brew-ble-log`(BLE 실행 기록), `brew-custom-recipes`(가져온 계정·공유·AI 레시피), `brew-xbloom-session`(로그인 유지 세션 토큰).

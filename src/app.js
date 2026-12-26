@@ -1,14 +1,15 @@
 {
-  const { colab, zip, recipes } = JSON.parse(document.getElementById('data').textContent);
+  const { colab, zip, recipes: coreRecipes } = JSON.parse(document.getElementById('data').textContent);
   const { LABELS, stateOf, plainLink, migrate, importText, timeline } = Brew;
   const BLE = window.BrewBLE;
+  const AI = window.BrewAI;
   const ble = BLE.controller;
   const view = document.getElementById('view');
   const nightOverlay = document.getElementById('night-overlay');
   const preview = document.documentElement.hasAttribute('data-preview');
 
   const KEY = 'brew-links-v2', LEGACY = 'brew-links', BREWED = 'brew-extracted', LAST = 'brew-last';
-  const SKIN_KEY = 'brew-skin', PINS_KEY = 'brew-kiosk-pins', LOG_KEY = 'brew-ble-log';
+  const SKIN_KEY = 'brew-skin', PINS_KEY = 'brew-kiosk-pins', LOG_KEY = 'brew-ble-log', CUSTOM_KEY = 'brew-custom-recipes';
   const PATTERN = { 1: '중앙', 2: '원형', 3: '나선' };
   const STATE = {
     none: '등록 전', verified: '연결됨 · 값 일치', unverified: '연결됨 · 설정 미검증',
@@ -22,18 +23,24 @@
   const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { canStore = false; } };
 
   let links = read(KEY);
-  if (!links || typeof links !== 'object') { links = migrate(recipes, read(LEGACY), nowIso()); write(KEY, links); }
+  if (!links || typeof links !== 'object') { links = migrate(coreRecipes, read(LEGACY), nowIso()); write(KEY, links); }
   let brewed = read(BREWED) || {};
+  let customRecipes = Array.isArray(read(CUSTOM_KEY)) ? read(CUSTOM_KEY) : [];
+  const allRecipes = () => [...coreRecipes, ...customRecipes];
+  const findRecipe = slug => allRecipes().find(x => x.slug === slug);
+  const isCustom = r => Boolean(r && r.source);
+
   let last = read(LAST);
   let skin = ['studio', 'forest', 'oled'].includes(read(SKIN_KEY)) ? read(SKIN_KEY) : 'studio';
-  let pins = Array.isArray(read(PINS_KEY)) && read(PINS_KEY).length === 3 ? read(PINS_KEY) : recipes.slice(0, 3).map(r => r.slug);
+  let pins = Array.isArray(read(PINS_KEY)) && read(PINS_KEY).length === 3 ? read(PINS_KEY) : coreRecipes.slice(0, 3).map(r => r.slug);
   let bleLog = Array.isArray(read(LOG_KEY)) ? read(LOG_KEY) : [];
   let report = null;
   let compareSlug = '';
   let detailScale = 1;
   let homeQuery = '';
+  let listFilter = 'all';
   let schedMode = 'iphone';
-  let schedSlug = recipes.find(x => x.slug === last)?.slug || recipes[0].slug;
+  let schedSlug = findRecipe(last)?.slug || coreRecipes[0].slug;
   let schedTime = '07:00';
   let schedRepeat = 'once';
   let hotTemp = 92;
@@ -41,9 +48,37 @@
   let nightMode = false;
   let bleState = ble.getState();
 
+  // AI 스튜디오 상태
+  let aiTab = 'create';
+  let aiBean = { bean: '', roast: '라이트', process: '워시드', style: 'HOT', dose: 15, goal: '단맛과 밸런스' };
+  let aiPreviewRecipe = null;
+  let dialSlug = coreRecipes[0].slug;
+  let dialTaste = 'sour';
+  let dialResult = null;
+  let shareImporting = false;
+  let shareImportMsg = '';
+
   function addLog(kind, text) {
     bleLog = [{ at: nowIso(), kind, text }, ...bleLog].slice(0, 12);
     write(LOG_KEY, bleLog);
+  }
+
+  function upsertCustomRecipes(items) {
+    const list = Array.isArray(items) ? items : [items];
+    const map = new Map(customRecipes.map(r => [r.slug, r]));
+    for (const item of list) {
+      if (!item || !item.slug) continue;
+      map.set(item.slug, item);
+    }
+    customRecipes = [...map.values()];
+    write(CUSTOM_KEY, customRecipes);
+    return list.length;
+  }
+
+  function removeCustomRecipe(slug) {
+    customRecipes = customRecipes.filter(r => r.slug !== slug);
+    write(CUSTOM_KEY, customRecipes);
+    if (last === slug) { last = coreRecipes[0].slug; write(LAST, last); }
   }
 
   function applySkin(nextSkin) {
@@ -58,13 +93,14 @@
   }
   applySkin(skin);
 
-  const state = r => stateOf(r, links[r.slug]);
+  const state = r => isCustom(r) ? (r.shareUrl ? 'verified' : 'saved') : stateOf(r, links[r.slug]);
   const seconds = s => s < 60 ? `${Math.round(s)}초` : `${Math.floor(Math.round(s) / 60)}분 ${Math.round(s) % 60}초`;
   const clock = s => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
   const total = r => timeline(r.config.pourList).at(-1).end;
-  const stateLabel = r => `<span class="state ${state(r)}">${STATE[state(r)]}</span>`;
-  const linked = r => ['verified', 'unverified'].includes(state(r));
-  const MAX_TIME = Math.max(...recipes.map(total)), MAX_WATER = Math.max(...recipes.map(r => r.water));
+  const stateLabel = r => isCustom(r)
+    ? `<span class="badge ${esc(r.source)}">${r.source === 'ai' ? 'AI 레시피' : r.source === 'shared' ? '공유 레시피' : '내 xBloom'}</span>`
+    : `<span class="state ${state(r)}">${STATE[state(r)]}</span>`;
+  const linked = r => isCustom(r) ? Boolean(r.shareUrl) : ['verified', 'unverified'].includes(state(r));
 
   function scaleRecipe(r, factor) {
     if (factor === 1) return r;
@@ -86,17 +122,20 @@
     return pts.join(' ');
   }
 
-  function flow(r, time, water, cmp) {
+  function flow(r, time, water, cmp, showGrid = false) {
     const x = t => (t / time * 100).toFixed(2), y = v => (100 - v / water * 100).toFixed(2);
     let sum = 0;
     const line = [[x(0), y(0)]], areas = timeline(r.config.pourList).map((s, i) => {
-      const from = sum; sum += r.config.pourList[i].volume;
+      const p = r.config.pourList[i];
+      const from = sum; sum += p.volume;
       const top = [[x(s.start), y(from)], [x(s.start + s.pour), y(sum)], [x(s.end), y(sum)]];
       line.push(top[1], top[2]);
-      return `<path data-pour="${i}" d="M${x(s.start)} 100L${top.join('L')}L${x(s.end)} 100z"/>`;
+      const info = `${i + 1}차 · ${clock(s.start)} · ${p.volume}ml · ${p.temperature}°C · ${p.flowRate.toFixed(1)}ml/s · ${PATTERN[p.pattern]}`;
+      return `<path data-pour="${i}" data-info="${esc(info)}" d="M${x(s.start)} 100L${top.join('L')}L${x(s.end)} 100z"/>`;
     });
+    const grid = showGrid ? '<line class="grid" x1="0" y1="25" x2="100" y2="25"/><line class="grid" x1="0" y1="50" x2="100" y2="50"/><line class="grid" x1="0" y1="75" x2="100" y2="75"/>' : '';
     const cmpLine = cmp ? `<polyline class="cmp" points="${linePoints(cmp, time, water)}"/>` : '';
-    return `<svg class="flow" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${areas.join('')}${cmpLine}<polyline points="${line.join(' ')}"/></svg>`;
+    return `<svg class="flow" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${grid}${areas.join('')}${cmpLine}<polyline points="${line.join(' ')}"/></svg>`;
   }
 
   function curve(r, cmp = null) {
@@ -112,13 +151,13 @@
       return `<b class="${alignEnd ? 'end' : ''}" style="left:${left}%;top:calc(22px + (100% - 50px) * ${1 - sum / maxW})">${r.config.pourList[i].volume}ml</b>
         <small style="left:${s.start / end * 100}%">${clock(s.start)}</small>`;
     });
-    return `<div class="curve" aria-hidden="true">${flow(r, end, maxW, cmp)}${labels.join('')}</div>
+    return `<div class="curve" aria-hidden="true">${flow(r, end, maxW, cmp, true)}${labels.join('')}</div>
       ${cmp ? `<div class="cmp-legend"><span><i></i>${esc(r.title)} (${r.water}ml · ${clock(total(r))})</span><span><i class="cmp"></i>${esc(cmp.title)} (${cmp.water}ml · ${clock(total(cmp))})</span></div>` : ''}`;
   }
 
   function compareControl(r) {
-    const others = recipes.filter(x => x.slug !== r.slug);
-    return `<div class="curve-bar"><span class="small soft">누적 추출수 그래프</span>
+    const others = allRecipes().filter(x => x.slug !== r.slug);
+    return `<div class="curve-bar"><span class="pour-readout" data-pour-readout>누적 추출수 · 구간에 올리면 상세 표시</span>
       <select class="compare-select" data-compare aria-label="비교할 레시피 선택">
         <option value="">비교 안 함</option>
         ${others.map(o => `<option value="${o.slug}" ${compareSlug === o.slug ? 'selected' : ''}>비교: ${esc(o.title)}</option>`).join('')}
@@ -127,20 +166,25 @@
 
   const facts = r => `<dl class="facts">${[['원두', `${r.config.dose}g`], ['추출수', `${r.water}ml`], ...(r.ice ? [['얼음', `${r.ice}g`]] : []), ['분쇄도', r.config.grinderSize], ['RPM', r.config.rpm], ['시간', clock(total(r))]]
     .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
-  const openLink = (r, kind = 'main') => `<a class="btn ${kind}" href="${esc(links[r.slug].url)}" target="_blank" rel="noopener">${kind ? 'xBloom에서 열기' : '이전 링크 열기'}</a>`;
-  const next = r => linked(r) ? openLink(r)
-    : state(r) === 'saved' ? '<a class="btn main" href="#connect">공유 링크 연결</a>'
-    : `<a class="btn main" href="#account-${r.slug}">${state(r) === 'none' ? '내 계정에 등록' : '계정에서 다시 확인'}</a>`;
+  const openLink = (r, kind = 'main') => {
+    const href = isCustom(r) ? r.shareUrl : links[r.slug].url;
+    return `<a class="btn ${kind}" href="${esc(href)}" target="_blank" rel="noopener">${kind ? 'xBloom에서 열기' : '이전 링크 열기'}</a>`;
+  };
+  const next = r => {
+    if (isCustom(r)) return r.shareUrl ? openLink(r) : `<a class="btn subtle" href="#ai">AI로 조정하기</a>`;
+    return linked(r) ? openLink(r)
+      : state(r) === 'saved' ? '<a class="btn main" href="#connect">공유 링크 연결</a>'
+      : `<a class="btn main" href="#account-${r.slug}">${state(r) === 'none' ? '내 계정에 등록' : '계정에서 다시 확인'}</a>`;
+  };
 
-  const AI = 'https://claude.ai/artifact/NKQzASmYVfzgHmti58Q7F8';
   const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
   const destinations = [
-    { name: '예약 추출', href: '#schedule', words: '시간 알람 아침 아이폰 bluefy 단축어 스케줄', icon: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.8 1.8M5 4l3-2M19 4l-3-2"/>' },
+    { name: 'AI 스튜디오', href: '#ai', words: '인공지능 ai claude chatgpt gemini 맛 조정 프롬프트 json', icon: '<path d="M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8zM18.5 15.5v5M16 18h5"/>' },
+    { name: '예약 추출', href: '#schedule', words: '시간 알람 아침 아이폰 bluefy 단축어 스케줄 자연어', icon: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.8 1.8M5 4l3-2M19 4l-3-2"/>' },
     { name: '거치 모드', href: '#kiosk', words: '키오스크 대시보드 저울 온수 비상 정지 시계 태블릿', icon: '<rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M8 21h8M12 18v3"/>' },
-    { name: 'AI 레시피', href: AI, words: '내 원두로 만들기 추천 인공지능 claude', icon: '<path d="M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8zM18.5 15.5v5M16 18h5"/>' },
-    { name: '결과 연결', href: '#connect', words: 'colab 코랩 공유 링크 붙여 넣기 json zip 내려받기', icon: '<path d="M8 5H6v15h12V5h-2M9 3.5h6v3H9zM9 13l2 2 4-4"/>' },
-    { name: '계정 연동', href: '#account', words: '로그인 등록 xbloom 앱 연결 비밀번호', icon: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1-4 4-5.5 7.5-5.5s6.5 1.5 7.5 5.5"/>' },
+    { name: '계정 · 공유', href: '#account', words: '로그인 등록 공유 링크 가져오기 xbloom 클라우드', icon: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1-4 4-5.5 7.5-5.5s6.5 1.5 7.5 5.5"/>' },
     { name: '원두 구매', href: '#beans', words: '로스터리 판매처 네이버 스토어 쇼핑', icon: '<path d="M5 8h14l-1 12H6zM9 8V6.5a3 3 0 0 1 6 0V8"/>' },
+    { name: '결과 연결', href: '#connect', words: 'colab 코랩 공유 링크 붙여 넣기 json zip 내려받기', icon: '<path d="M8 5H6v15h12V5h-2M9 3.5h6v3H9zM9 13l2 2 4-4"/>' },
   ];
   const shortcuts = destinations.slice(0, 4);
   const out = href => /^https?:/.test(href) ? ' target="_blank" rel="noopener"' : '';
@@ -148,8 +192,8 @@
 
   const plain = v => String(v).toLowerCase().replace(/\s+/g, '');
   const getIndex = () => [
-    ...recipes.map(r => ({
-      name: r.title, note: `${r.config.dose}g · ${r.water}ml · 분쇄도 ${r.config.grinderSize}`, href: `#${r.slug}`, kind: '레시피', internal: true, slug: r.slug,
+    ...allRecipes().map(r => ({
+      name: r.title, note: `${r.config.dose}g · ${r.water}ml · 분쇄도 ${r.config.grinderSize}`, href: `#${r.slug}`, kind: isCustom(r) ? (r.source === 'ai' ? 'AI' : '내 계정') : '레시피', internal: true, slug: r.slug,
       words: [r.tag, r.config.theName, `원두 ${r.config.dose}g`, `물 ${r.water}ml`, `분쇄도 ${r.config.grinderSize}`, `rpm ${r.config.rpm}`, r.ice ? `얼음 ${r.ice}g 아이스` : '핫 뜨거운', ...r.config.pourList.map(p => `${p.temperature}도 ${p.temperature}°c`)].join(' '),
     })),
     ...destinations.map(s => ({ ...s, note: '', kind: '바로가기', internal: s.href.startsWith('#') })),
@@ -194,16 +238,23 @@
   }
 
   function list() {
-    const r = recipes.find(x => x.slug === last) || recipes[0];
-    const cmp = compareSlug && compareSlug !== r.slug ? recipes.find(x => x.slug === compareSlug) : null;
-    const count = recipes.filter(linked).length;
+    const recipes = allRecipes();
+    const r = findRecipe(last) || recipes[0];
+    const cmp = compareSlug && compareSlug !== r.slug ? findRecipe(compareSlug) : null;
+    const count = coreRecipes.filter(linked).length;
     const shops = window.BrewShops || [];
+    const maxTime = Math.max(...recipes.map(total));
+    const maxWater = Math.max(...recipes.map(x => x.water));
     const words = homeQuery.toLowerCase().split(/\s+/).filter(Boolean);
-    const filteredRecipes = words.length
-      ? recipes.filter(x => words.every(w => plain(`${x.title} ${x.tag} ${x.config.theName} ${x.config.dose}g ${x.water}ml ${x.config.grinderSize}`).includes(w)))
-      : recipes;
+    const filteredRecipes = recipes.filter(x => {
+      if (listFilter === 'core' && isCustom(x)) return false;
+      if (listFilter === 'custom' && !isCustom(x)) return false;
+      if (!words.length) return true;
+      return words.every(w => plain(`${x.title} ${x.tag} ${x.config.theName} ${x.config.dose}g ${x.water}ml ${x.config.grinderSize}`).includes(w));
+    });
     const heroImg = skin === 'oled' ? 'img/oled-kiosk.jpg' : 'img/studio-hero.jpg';
     const sched = bleState.schedule;
+    const st = bleState.telemetry;
 
     return `<div class="in portal">
       <header class="top-bar">
@@ -217,12 +268,35 @@
 
       <section class="search-wrap" aria-label="검색 및 빠른 실행">
         <form id="search" role="search">
-          <input id="q" type="search" enterkeyhint="search" autocomplete="off" value="${esc(homeQuery)}" aria-label="레시피, 원두, 로스터리 검색" placeholder="레시피, 원두, 분쇄도, 로스터리 검색">
+          <input id="q" type="search" enterkeyhint="search" autocomplete="off" value="${esc(homeQuery)}" aria-label="레시피, 원두, 분쇄도, 로스터리 검색" placeholder="레시피, 원두, 분쇄도, 로스터리 검색">
           <button type="button" id="q-clear" aria-label="검색어 지우기" ${homeQuery ? '' : 'hidden'}>×</button>
           <button type="submit" aria-label="검색">${icon('<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>')}</button>
           <div id="found" hidden></div>
         </form>
         <nav class="quick" aria-label="바로가기">${shortcuts.map(s => `<a href="${s.href}"${out(s.href)}><i>${icon(s.icon)}</i>${s.name}</a>`).join('')}</nav>
+      </section>
+
+      <section class="kpi-strip" aria-label="브루잉 상태 요약">
+        <a class="kpi-card" href="#ai">
+          <span class="kpi-label">레시피 라이브러리</span>
+          <strong class="kpi-value">${recipes.length}종</strong>
+          <span class="kpi-sub">${customRecipes.length ? `기본 ${coreRecipes.length} + 내 계정·AI ${customRecipes.length}` : '공유 링크 · AI로 추가 →'}</span>
+        </a>
+        <a class="kpi-card" href="#account">
+          <span class="kpi-label">내 xBloom 연동</span>
+          <strong class="kpi-value">${count} / ${coreRecipes.length}종</strong>
+          <span class="kpi-sub">${BrewAccount.getSession() ? '로그인 유지 중 · 계정 동기화' : '계정 동기화 · 공유 가져오기'}</span>
+        </a>
+        <a class="kpi-card" href="#schedule">
+          <span class="kpi-label">다음 예약 추출</span>
+          <strong class="kpi-value">${sched ? esc(sched.time) : '미설정'}</strong>
+          <span class="kpi-sub">${sched ? esc(sched.title) : '아이폰 Bluefy · 자연어 예약'}</span>
+        </a>
+        <a class="kpi-card" href="#kiosk">
+          <span class="kpi-label">머신 BLE 상태</span>
+          <strong class="kpi-value">${bleState.connected ? esc(st ? st.stateLabel : '연결됨') : '대기 중'}</strong>
+          <span class="kpi-sub">${bleState.connected && st && st.weightGrams !== null ? `저울 ${st.weightGrams.toFixed(1)}g` : '거치 대시보드 · 온수 · 저울'}</span>
+        </a>
       </section>
 
       <section class="hero-card" aria-label="선택한 레시피 대시보드">
@@ -237,7 +311,8 @@
           <div class="btn-row">
             <button type="button" class="btn main" data-ble-brew="${r.slug}">BLE 바로 추출</button>
             <a class="btn subtle" href="#schedule?recipe=${r.slug}">예약 추출</a>
-            ${linked(r) ? openLink(r, 'subtle') : `<a class="btn subtle" href="#account-${r.slug}">내 계정에 등록</a>`}
+            <a class="btn subtle" href="#ai?dial=${r.slug}">AI 맛 조정</a>
+            ${!isCustom(r) ? (linked(r) ? openLink(r, 'subtle') : `<a class="btn subtle" href="#account-${r.slug}">계정 등록</a>`) : ''}
           </div>
         </div>
         <div class="hero-media">
@@ -253,18 +328,31 @@
       </section>
 
       <section class="block all">
-        <div class="title"><h2>레시피 ${filteredRecipes.length}종</h2><span class="small soft">누적 물줄기 비교</span></div>
+        <div class="title">
+          <h2>레시피 ${filteredRecipes.length}종</h2>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <div class="seg" role="tablist" aria-label="레시피 분류">
+              <button type="button" class="seg-btn" data-list-filter="all" aria-pressed="${listFilter === 'all'}">전체 ${recipes.length}</button>
+              <button type="button" class="seg-btn" data-list-filter="core" aria-pressed="${listFilter === 'core'}">기본 ${coreRecipes.length}</button>
+              <button type="button" class="seg-btn" data-list-filter="custom" aria-pressed="${listFilter === 'custom'}">내 계정·AI ${customRecipes.length}</button>
+            </div>
+            <a class="see" href="#ai?tab=import">+ 가져오기</a>
+          </div>
+        </div>
         ${filteredRecipes.length
-          ? `<ul>${filteredRecipes.map(x => `<li><button type="button" class="recipe" data-pick="${x.slug}" aria-pressed="${x === r}"><span><strong>${esc(x.title)}</strong>
-            <span class="meta"><span>${x.config.dose}g</span><span>${x.water}ml</span><span>분쇄 ${x.config.grinderSize}</span><span class="state ${state(x)}">${linked(x) ? '연결됨' : STATE[state(x)]}</span></span></span>${flow(x, MAX_TIME, MAX_WATER)}</button></li>`).join('')}</ul>`
-          : `<p class="small soft" style="padding:18px 0">‘${esc(homeQuery)}’에 맞는 레시피가 없어요. <button type="button" class="link" id="reset-filter">전체 레시피 보기</button></p>`}
+          ? `<ul>${filteredRecipes.map(x => `<li><button type="button" class="recipe" data-pick="${x.slug}" aria-pressed="${x === r}"><span><strong>${esc(x.title)}${isCustom(x) ? ` <span class="badge ${esc(x.source)}">${x.source === 'ai' ? 'AI' : x.source === 'shared' ? '공유' : '클라우드'}</span>` : ''}</strong>
+            <span class="meta"><span>${x.config.dose}g</span><span>${x.water}ml</span><span>분쇄 ${x.config.grinderSize}</span>${!isCustom(x) ? `<span class="state ${state(x)}">${linked(x) ? '연결됨' : STATE[state(x)]}</span>` : ''}</span></span>${flow(x, maxTime, maxWater)}</button></li>`).join('')}</ul>`
+          : `<p class="small soft" style="padding:18px 0">${listFilter === 'custom' && !homeQuery ? '아직 가져온 계정·AI 레시피가 없어요. <a href="#ai?tab=import">공유 링크나 AI 결과 바로 가져오기</a>' : `‘${esc(homeQuery)}’에 맞는 레시피가 없어요. <button type="button" class="link" id="reset-filter">전체 레시피 보기</button>`}</p>`}
       </section>
 
       <section class="block mine">
-        <div class="title"><h2>내 xBloom 계정</h2>${more('#account', '관리')}</div>
-        <p style="margin-top:6px"><b>${count}</b> / ${recipes.length}종 앱에서 바로 열기</p>
-        <div class="meter" aria-hidden="true">${recipes.map((_, i) => `<i class="${i < count ? 'on' : ''}"></i>`).join('')}</div>
-        ${count < recipes.length ? '<a class="btn subtle" href="#account">로그인하고 확인</a>' : '<a class="btn subtle" href="#connect">연결 상태 보기</a>'}
+        <div class="title"><h2>내 xBloom 계정</h2>${more('#account', '관리 · 가져오기')}</div>
+        <p style="margin-top:6px"><b>${count}</b> / ${coreRecipes.length}종 앱에서 바로 열기</p>
+        <div class="meter" aria-hidden="true">${coreRecipes.map((_, i) => `<i class="${i < count ? 'on' : ''}"></i>`).join('')}</div>
+        <div class="btn-row" style="margin-top:12px">
+          <a class="btn subtle" href="#account">계정·공유 가져오기</a>
+          <a class="btn subtle" href="#ai">AI 레시피 만들기</a>
+        </div>
       </section>
 
       <div class="block order">${pours(r)}</div>
@@ -291,7 +379,8 @@
     const btn = view.querySelector(`[data-pick="${slug}"]`);
     if (btn) btn.focus({ preventScroll: true });
     if (matchMedia('(max-width:859px)').matches) {
-      const recipe = recipes.find(item => item.slug === slug);
+      const recipe = findRecipe(slug);
+      if (!recipe) return;
       sheet.querySelector('.sheet-body').innerHTML = `<h2 id="sheet-title">${esc(recipe.title)}</h2><p class="soft">${esc(recipe.tag)}</p>${facts(recipe)}${curve(recipe)}
         <div class="btn-row"><button type="button" class="btn main" data-ble-brew="${slug}">BLE 바로 추출</button><a class="btn subtle" href="#schedule?recipe=${slug}">예약 추출</a></div>
         ${next(recipe)}${more('#' + slug, '레시피 자세히 보기')}`;
@@ -303,6 +392,10 @@
   }
 
   function action(r) {
+    if (isCustom(r)) {
+      return `${r.shareUrl ? openLink(r) : ''}<p class="small soft">${r.source === 'ai' ? 'AI 스튜디오에서 생성해 이 기기에 저장한 레시피예요.' : '내 xBloom 계정 또는 공유 링크에서 가져온 레시피예요.'}</p>
+        <button type="button" class="link warn" data-delete-custom="${r.slug}">이 레시피 목록에서 삭제</button>`;
+    }
     const s = state(r), rec = links[r.slug] || {}, detailText = rec.result && rec.result.detail;
     const how = '<p class="small soft">xBloom에 로그인해 계정에 있는지 먼저 확인하고, 없을 때만 새로 만들어요.</p>';
     if (s === 'verified') return next(r) + '<p class="small soft">계정에 저장된 값이 이 레시피와 일치해요.</p>';
@@ -325,8 +418,8 @@
 
   function detail(baseRecipe) {
     const r = scaleRecipe(baseRecipe, detailScale);
-    const c = r.config, done = brewed[baseRecipe.slug] === baseRecipe.fingerprint;
-    const cmp = compareSlug && compareSlug !== baseRecipe.slug ? recipes.find(x => x.slug === compareSlug) : null;
+    const done = brewed[baseRecipe.slug] === baseRecipe.fingerprint;
+    const cmp = compareSlug && compareSlug !== baseRecipe.slug ? findRecipe(compareSlug) : null;
     return `<header class="band"><div class="in"><a class="back" href="#">레시피 대시보드</a>
         <div class="detail"><div><h1 tabindex="-1">${esc(baseRecipe.title)}</h1><p>${esc(baseRecipe.tag)}${detailScale !== 1 ? ` · ×${detailScale} 배율 적용` : ''}</p>${facts(r)}</div>
         <div>${compareControl(baseRecipe)}${curve(r, cmp)}</div></div></div></header>
@@ -337,6 +430,7 @@
               <button type="button" class="btn main" data-ble-brew="${baseRecipe.slug}">BLE 바로 추출</button>
               <a class="btn subtle" href="#schedule?recipe=${baseRecipe.slug}">예약 추출</a>
             </div>
+            <a class="btn subtle" href="#ai?dial=${baseRecipe.slug}">AI 맛 피드백으로 미세조정</a>
             <div class="scaler">
               <span class="small soft">용량 스케일러</span>
               <div class="seg" role="group" aria-label="레시피 배율">
@@ -347,7 +441,7 @@
           <div class="block stack">
             ${state(baseRecipe) === 'none' ? '' : stateLabel(baseRecipe)}
             ${action(baseRecipe)}
-            ${baseRecipe.notes.map(n => `<p class="note">${esc(n)}</p>`).join('')}
+            ${(baseRecipe.notes || []).map(n => `<p class="note">${esc(n)}</p>`).join('')}
           </div>
         </div>
         <div class="block">
@@ -363,9 +457,130 @@
       </div>`;
   }
 
+  function aiStudioPage(params) {
+    if (params.tab && ['create', 'import', 'dialin'].includes(params.tab)) aiTab = params.tab;
+    if (params.dial && findRecipe(params.dial)) { aiTab = 'dialin'; dialSlug = params.dial; dialResult = AI.dialInRecipe(findRecipe(dialSlug), dialTaste); }
+    const recipes = allRecipes();
+    const promptText = AI.buildBeanPrompt(aiBean);
+    const dialBase = findRecipe(dialSlug) || recipes[0];
+    if (aiTab === 'dialin' && (!dialResult || !dialResult.recipe)) dialResult = AI.dialInRecipe(dialBase, dialTaste);
+
+    return `<header class="band plain"><div class="in">
+        <div class="top-bar"><h1 tabindex="-1">AI 스튜디오</h1>${skinSwitcher('mobile-skin')}</div>
+        <p class="soft">Claude · ChatGPT · Gemini와 원클릭으로 연결해 새 레시피를 만들고, AI 응답이나 xBloom 공유 링크를 대시보드에 바로 가져오세요.</p>
+      </div></header>
+      <div class="in hub-grid">
+        <div class="seg" role="tablist" aria-label="AI 기능 선택">
+          <button type="button" class="seg-btn" data-ai-tab="create" aria-pressed="${aiTab === 'create'}">원두 → AI 레시피</button>
+          <button type="button" class="seg-btn" data-ai-tab="import" aria-pressed="${aiTab === 'import'}">공유 링크 · AI 결과 가져오기</button>
+          <button type="button" class="seg-btn" data-ai-tab="dialin" aria-pressed="${aiTab === 'dialin'}">맛 피드백 즉시 조정</button>
+        </div>
+
+        ${aiTab === 'create' ? `
+          <div class="hub-2col">
+            <section class="block stack">
+              <div class="title"><h2>내 원두로 xBloom 레시피 만들기</h2><span class="small soft">1탭 프롬프트 복사 + AI 열기</span></div>
+              <form id="ai-bean-form" class="form-grid">
+                <div><label for="ai-bean-name">원두 / 로스터리 이름</label><input class="field" id="ai-bean-name" placeholder="예: 모모스 에티오피아 게이샤" value="${esc(aiBean.bean)}"></div>
+                <div class="form-row-3">
+                  <div><label for="ai-roast">배전도</label><select id="ai-roast">${['라이트', '미디엄-라이트', '미디엄', '미디엄-다크'].map(v => `<option ${aiBean.roast === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+                  <div><label for="ai-process">가공 방식</label><select id="ai-process">${['워시드', '내추럴', '허니', '무산소 발효', '디카페인'].map(v => `<option ${aiBean.process === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+                  <div><label for="ai-style">추출 방식</label><select id="ai-style"><option value="HOT" ${aiBean.style === 'HOT' ? 'selected' : ''}>HOT</option><option value="ICE" ${aiBean.style === 'ICE' ? 'selected' : ''}>ICE</option></select></div>
+                </div>
+                <div class="form-row-2">
+                  <div><label for="ai-dose">원두량 (g)</label><input class="field" id="ai-dose" type="number" min="10" max="20" step="0.5" value="${aiBean.dose}"></div>
+                  <div><label for="ai-goal">원하는 컵 노트</label><input class="field" id="ai-goal" placeholder="예: 달콤하고 클린한 마무리" value="${esc(aiBean.goal)}"></div>
+                </div>
+              </form>
+              <div class="btn-row">
+                <button type="button" class="btn main" data-ai-launch="${esc(AI.CLAUDE_ARTIFACT)}">Claude 아티팩트 열기 ↗</button>
+                <button type="button" class="btn subtle" data-ai-launch="https://chatgpt.com/">ChatGPT 열기 ↗</button>
+                <button type="button" class="btn subtle" data-ai-launch="https://gemini.google.com/">Gemini 열기 ↗</button>
+                <button type="button" class="btn subtle" data-copy-prompt>프롬프트 복사</button>
+              </div>
+              <p class="small soft">AI 열기 버튼을 누르면 위 원두 조건이 담긴 xBloom JSON 요청 프롬프트가 자동으로 복사됩니다. AI가 만든 답변을 복사해 <strong>공유 링크 · AI 결과 가져오기</strong> 탭에 붙여 넣으면 바로 추출할 수 있어요.</p>
+            </section>
+            <section class="block stack">
+              <div class="title"><h2>생성된 AI 프롬프트 미리보기</h2></div>
+              <pre class="code-box" id="ai-prompt-preview">${esc(promptText)}</pre>
+            </section>
+          </div>
+        ` : aiTab === 'import' ? `
+          <div class="hub-2col">
+            <section class="block stack">
+              <div class="title"><h2>xBloom 공유 링크로 바로 가져오기</h2><span class="badge shared">로그인 불필요</span></div>
+              <p class="small soft">xBloom 앱이나 다른 사람에게 받은 <code>share-h5.xbloom.com/?id=...</code> 주소를 넣으면 서버에서 레시피 상세 값을 바로 불러와 대시보드에 추가합니다.</p>
+              <form id="share-import-form" class="form-grid">
+                <div><label for="share-import-url">공유 링크</label><input class="field" id="share-import-url" placeholder="https://share-h5.xbloom.com/?id=..." autocapitalize="off" autocomplete="off"></div>
+                <div class="btn-row">
+                  <button type="submit" class="btn main" ${shareImporting ? 'disabled' : ''}>${shareImporting ? '레시피 불러오는 중…' : '공유 레시피 불러오기'}</button>
+                  <a class="btn subtle" href="#account">내 계정 전체 불러오기 →</a>
+                </div>
+                <p id="share-import-status" class="small ${shareImportMsg.includes('실패') || shareImportMsg.includes('형식') ? 'warn' : 'soft'}" role="alert">${esc(shareImportMsg)}</p>
+              </form>
+            </section>
+
+            <section class="block stack">
+              <div class="title"><h2>AI 응답(JSON) 바로 붙여넣기</h2><span class="badge ai">Claude · GPT · Gemini</span></div>
+              <p class="small soft">AI가 만들어 준 JSON 코드블록이나 <code>xBloom-bleUI</code> 레시피 JSON을 그대로 붙여 넣으세요. 마크다운 설명이 섞여 있어도 자동으로 JSON만 추출합니다.</p>
+              <button type="button" class="btn main" id="ai-paste-clip">클립보드에서 바로 가져오기</button>
+              <label for="ai-json-input">또는 직접 붙여넣기</label>
+              <textarea id="ai-json-input" placeholder='{"title":"에티오피아 게이샤","config":{...}}'></textarea>
+              <div class="btn-row">
+                <button type="button" class="btn subtle" id="ai-parse-btn">미리보기 확인</button>
+              </div>
+              <p id="ai-import-err" class="small warn" role="alert"></p>
+            </section>
+          </div>
+
+          ${aiPreviewRecipe ? `<section class="block stack" aria-label="가져온 레시피 미리보기">
+            <div class="title"><h2>미리보기: ${esc(aiPreviewRecipe.title)}</h2><span class="badge ${esc(aiPreviewRecipe.source)}">${esc(aiPreviewRecipe.tag)}</span></div>
+            ${facts(aiPreviewRecipe)}
+            ${curve(aiPreviewRecipe)}
+            <div class="btn-row">
+              <button type="button" class="btn main" id="ai-save-preview">대시보드에 저장</button>
+              <button type="button" class="btn subtle" id="ai-save-brew">저장 후 BLE 바로 추출</button>
+              <button type="button" class="btn subtle" id="ai-save-schedule">저장 후 예약 설정</button>
+            </div>
+          </section>` : ''}
+        ` : `
+          <div class="hub-2col">
+            <section class="block stack">
+              <div class="title"><h2>방금 내린 커피 맛 피드백</h2><span class="badge ai">즉시 계산</span></div>
+              <div>
+                <label for="dial-recipe">조정할 레시피</label>
+                <select id="dial-recipe">${recipes.map(x => `<option value="${x.slug}" ${x.slug === dialBase.slug ? 'selected' : ''}>${esc(x.title)} (${x.config.dose}g / ${x.water}ml / 분쇄 ${x.config.grinderSize})</option>`).join('')}</select>
+              </div>
+              <div>
+                <label>어떤 맛이 아쉬웠나요?</label>
+                <div class="taste-grid">
+                  ${AI.TASTES.map(t => `<button type="button" class="taste-btn" data-dial-taste="${t.key}" aria-pressed="${dialTaste === t.key}"><strong>${esc(t.label)}</strong><small>${esc(t.summary)}</small></button>`).join('')}
+                </div>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn subtle" id="ai-copy-consult">Claude · GPT 정밀 상담 프롬프트 복사</button>
+              </div>
+            </section>
+
+            ${dialResult ? `<section class="block stack">
+              <div class="title"><h2>추천 조정안: ${esc(dialResult.recipe.title)}</h2><span class="badge ai">원본 대비 비교</span></div>
+              <p class="note">${esc(dialResult.reason)}</p>
+              ${facts(dialResult.recipe)}
+              ${curve(dialResult.recipe, dialBase)}
+              <div class="btn-row">
+                <button type="button" class="btn main" id="dial-save-btn">조정 레시피 저장</button>
+                <button type="button" class="btn subtle" id="dial-brew-btn">저장 후 BLE 바로 추출</button>
+              </div>
+            </section>` : ''}
+          </div>
+        `}
+      </div>`;
+  }
+
   function schedulePage(params) {
-    if (params.recipe && recipes.some(x => x.slug === params.recipe)) schedSlug = params.recipe;
-    const r = recipes.find(x => x.slug === schedSlug) || recipes[0];
+    const recipes = allRecipes();
+    if (params.recipe && findRecipe(params.recipe)) schedSlug = params.recipe;
+    const r = findRecipe(schedSlug) || recipes[0];
     const env = BLE.detectEnvironment();
     const active = bleState.schedule;
     const baseUrl = location.origin === 'null' ? 'https://daily-jh.github.io/brew-recipes/' : `${location.origin}${location.pathname}`;
@@ -376,7 +591,7 @@
 
     return `<header class="band plain"><div class="in">
         <div class="top-bar"><h1 tabindex="-1">예약 추출</h1>${skinSwitcher('mobile-skin')}</div>
-        <p class="soft">아이폰 한 대로 정각 자동 추출(Bluefy 야간 거치)과 iOS 단축어 1탭 자동화, 기존 PC bleUI 2.5.0을 모두 지원해요.</p>
+        <p class="soft">아이폰 한 대로 정각 자동 추출(Bluefy 야간 거치)과 자연어 예약, iOS 단축어 1탭 자동화, 기존 PC bleUI 2.5.0을 모두 지원해요.</p>
       </div></header>
       <div class="in hub-grid">
         ${autoBanner ? `<section class="countdown-hero" role="region" aria-label="단축어 바로 실행">
@@ -400,6 +615,14 @@
               ? `<button type="button" class="btn subtle sm" data-ble-query>상태 새로고침</button><button type="button" class="btn danger sm" data-ble-stop>비상 정지</button>`
               : `<button type="button" class="btn main sm" data-ble-connect>${bleState.connecting ? '연결 중…' : 'xBloom Studio 연결'}</button>`) : ''}
           </div>
+        </section>
+
+        <section class="block stack" aria-label="AI 자연어 빠른 예약">
+          <div class="title"><h2>말하듯 빠른 예약 (AI 자연어 입력)</h2><span class="badge ai">아이폰 음성 받아쓰기 지원</span></div>
+          <form id="nl-sched-form" class="nl-bar">
+            <input class="field" id="nl-sched-input" placeholder="예: 내일 오전 7시 VIA HOT 내려줘 / 매일 아침 7시 30분 5876">
+            <button type="submit" class="btn main sm">자동 채우기</button>
+          </form>
         </section>
 
         <div class="seg" role="tablist" aria-label="예약 방식 선택">
@@ -426,7 +649,7 @@
                 <p class="small soft">Bluefy에서 머신을 연결한 뒤 예약하면 화면 꺼짐 방지와 야간 OLED 시계 모드로 대기하다가, <strong>T-30초</strong>에 연결을 점검하고 정각에 자동 추출합니다.</p>
                 <form id="iphone-sched-form" class="form-grid">
                   <div>
-                    <label for="sched-recipe">레시피</label>
+                    <label for="sched-recipe">레시피 (기본 + 가져온 레시피)</label>
                     <select id="sched-recipe">${recipes.map(x => `<option value="${x.slug}" ${x.slug === r.slug ? 'selected' : ''}>${esc(x.title)} (${x.config.dose}g / ${x.water}ml${x.ice ? ` + 얼음 ${x.ice}g` : ''})</option>`).join('')}</select>
                   </div>
                   <div class="form-row-2">
@@ -470,7 +693,7 @@
                 <p class="small soft">머신 옆에 PC가 켜져 있다면 기존 PR #4의 <code>bleUI 2.5.0</code> 로컬 예약 데몬과 그대로 연동할 수 있어요.</p>
                 <div>
                   <label for="bleui-recipe">연동할 레시피</label>
-                  <select id="bleui-recipe">${recipes.map(x => `<option value="${x.slug}" ${x.slug === r.slug ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select>
+                  <select id="bleui-recipe">${coreRecipes.map(x => `<option value="${x.slug}" ${x.slug === r.slug ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select>
                 </div>
                 <div id="schedule-legacy-mount" class="stack"></div>
               </section>
@@ -499,7 +722,8 @@
   }
 
   function kioskPage() {
-    const pinnedRecipes = pins.map(slug => recipes.find(x => x.slug === slug) || recipes[0]);
+    const recipes = allRecipes();
+    const pinnedRecipes = pins.map(slug => findRecipe(slug) || recipes[0]);
     const st = bleState.telemetry;
     const weight = st && st.weightGrams !== null ? `${st.weightGrams.toFixed(1)} g` : '--.- g';
     const sched = bleState.schedule;
@@ -534,7 +758,7 @@
       </section>
 
       <section class="block">
-        <div class="title"><h2>빠른 추출 3슬롯</h2><span class="small soft">머신 옆 1탭 실행</span></div>
+        <div class="title"><h2>빠른 추출 3슬롯</h2><span class="small soft">기본 · 계정 · AI 레시피 자유 고정</span></div>
         <div class="pin-grid">
           ${pinnedRecipes.map((r, idx) => `<article class="pin-card">
             <header>
@@ -580,8 +804,8 @@
 
   function beans() {
     return `<header class="band plain"><div class="in"><div class="top-bar"><h1 tabindex="-1">원두</h1>${skinSwitcher('mobile-skin')}</div></div></header>
-      <div class="in"><section class="block ai stack" style="margin:12px 0 24px"><h2>가지고 있는 원두로 레시피 만들기</h2><p class="soft">구매한 원두를 담아 두면 AI가 xBloom 레시피를 만들어요. Claude에서 열려요.</p>
-      <a class="btn main" href="${AI}" target="_blank" rel="noopener">AI 레시피 만들기 ↗</a></section></div>`;
+      <div class="in"><section class="block ai stack" style="margin:12px 0 24px"><h2>가지고 있는 원두로 AI 레시피 만들기</h2><p class="soft">원두 정보를 입력해 Claude · ChatGPT · Gemini에서 레시피를 만들고 대시보드에 바로 가져오세요.</p>
+      <div class="btn-row"><a class="btn main" href="#ai">AI 스튜디오에서 만들기</a><a class="btn subtle" href="${AI.CLAUDE_ARTIFACT}" target="_blank" rel="noopener">Claude 아티팩트 바로 열기 ↗</a></div></section></div>`;
   }
 
   const OUTCOME = {
@@ -592,7 +816,7 @@
 
   function connect() {
     const rows = report && report.map(i => {
-      const r = recipes.find(x => x.slug === i.slug);
+      const r = coreRecipes.find(x => x.slug === i.slug);
       const text = i.outcome === 'problem' ? LABELS[i.result.status] : OUTCOME[i.outcome];
       return `<li><strong>${esc(r ? r.title : i.slug)}</strong>
         ${!r ? '' : linked(r) ? `<a class="btn main" href="${esc(links[r.slug].url)}" target="_blank" rel="noopener">xBloom에서 열기</a>` : `<a class="btn" href="#${r.slug}">다음 할 일 보기</a>`}
@@ -600,30 +824,42 @@
     }).join('');
     return `<header class="band plain"><div class="in"><a class="back" href="#account">연결</a><h1 tabindex="-1">${report ? '연결 결과' : '결과 연결'}</h1>${report ? '' : '<p>계정 연동이 안 될 때 Colab으로 등록하거나, 이미 가진 링크를 연결해요.</p>'}</div></header><div class="in page">
       ${report ? `<ul class="rows">${rows}</ul><h2 style="margin-bottom:16px">다른 결과 연결</h2>` : ''}
-      <div class="block"><ol class="seq"><li class="stack"><h2>Colab에서 등록</h2><p class="soft">xBloom 계정으로 로그인해 ${recipes.length}종을 한 번에 저장해요. 비밀번호는 Colab에서만 입력하세요. 이미 있는 레시피는 새로 만들지 않아요.</p>
-        <a class="btn subtle" href="${esc(colab)}" target="_blank" rel="noopener">${recipes.length}종 등록</a></li>
+      <div class="block"><ol class="seq"><li class="stack"><h2>Colab에서 등록</h2><p class="soft">xBloom 계정으로 로그인해 ${coreRecipes.length}종을 한 번에 저장해요. 비밀번호는 Colab에서만 입력하세요. 이미 있는 레시피는 새로 만들지 않아요.</p>
+        <a class="btn subtle" href="${esc(colab)}" target="_blank" rel="noopener">${coreRecipes.length}종 등록</a></li>
       <li class="stack"><h2>결과 붙여 넣기</h2><p class="soft">Colab에서 ‘결과 복사’를 누르고 돌아와 붙여 넣으세요.</p>
         <button type="button" class="btn main" id="paste">복사한 결과 붙여 넣기</button><p id="error" class="warn" role="alert"></p>
         <details id="manual"><summary>직접 붙여 넣기</summary><div class="stack"><label for="code">등록 결과</label><textarea id="code" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="여기를 길게 눌러 붙여넣기"></textarea>
         <button type="button" class="btn" id="apply">연결하기</button></div></details></li></ol></div>
-      ${report ? '' : `<div class="block" style="margin-top:16px"><h2>지금 상태</h2><ul class="rows">${recipes.map(r => `<li><a class="to" href="#${r.slug}">${esc(r.title)}</a>${stateLabel(r)}</li>`).join('')}</ul></div>`}
+      ${report ? '' : `<div class="block" style="margin-top:16px"><h2>지금 상태</h2><ul class="rows">${coreRecipes.map(r => `<li><a class="to" href="#${r.slug}">${esc(r.title)}</a>${stateLabel(r)}</li>`).join('')}</ul></div>`}
       <div class="block" style="margin-top:16px"><h2>다른 방법</h2>
       <details><summary>앱에서 복사한 링크 한 개 연결</summary><div class="stack"><div><label for="which">레시피</label>
-        <select id="which">${recipes.map(r => `<option value="${r.slug}">${esc(r.title)}</option>`).join('')}</select></div>
+        <select id="which">${coreRecipes.map(r => `<option value="${r.slug}">${esc(r.title)}</option>`).join('')}</select></div>
         <div><label for="url">공유 링크</label><textarea id="url" style="min-height:76px" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea></div>
         <p id="error-one" class="warn" role="alert"></p><button type="button" class="btn" id="one">이 링크 연결</button></div></details>
       <details><summary>결과 파일로 연결</summary><div><label for="file">links.json 선택</label><input type="file" id="file" accept=".json,application/json"><p id="error-file" class="warn" role="alert"></p></div></details>
       <details><summary>설정 파일 내려받기</summary>${preview
         ? '<p class="soft">미리보기에서는 파일을 내려받을 수 없어요. 배포한 홈페이지에서 쓸 수 있어요.</p>'
-        : `<ul class="rows" style="margin:0">${recipes.map(r => `<li><span>${esc(r.title)}</span><a class="link" href="configs/${r.slug}.json" download aria-label="${esc(r.title)} JSON 내려받기">JSON</a></li>`).join('')}
+        : `<ul class="rows" style="margin:0">${coreRecipes.map(r => `<li><span>${esc(r.title)}</span><a class="link" href="configs/${r.slug}.json" download aria-label="${esc(r.title)} JSON 내려받기">JSON</a></li>`).join('')}
           <li><span>PC용 등록 도구와 설정</span><a class="link" href="${encodeURIComponent(zip)}" download>ZIP</a></li></ul>`}</details></div>
       <p class="small soft" style="margin-top:16px">${canStore ? '연결한 링크는 이 브라우저에만 저장돼요. Safari가 오래 쓰지 않은 저장값을 지울 수 있으니, 사라지면 등록 결과를 다시 연결하세요.' : '이 브라우저가 저장을 막고 있어 페이지를 닫으면 링크가 사라져요.'}</p></div>`;
   }
 
-  const account = first => `<header class="band plain"><div class="in">${first ? `<a class="back" href="#${first.slug}">${esc(first.title)}</a>` : ''}<div class="top-bar"><h1 tabindex="-1">내 xBloom 계정</h1>${skinSwitcher('mobile-skin')}</div></div></header>
-    <div class="in page"><div class="block"><div id="account"></div></div><p class="small more"><a class="link" href="#connect">Colab 결과나 공유 링크로 연결</a></p></div>`;
+  const account = first => `<header class="band plain"><div class="in">${first ? `<a class="back" href="#${first.slug}">${esc(first.title)}</a>` : ''}<div class="top-bar"><h1 tabindex="-1">내 xBloom 계정</h1>${skinSwitcher('mobile-skin')}</div>
+      <p class="soft">공유 링크로 레시피를 바로 가져오거나, xBloom 계정에 로그인해 내 계정의 다른 레시피까지 한 번에 대시보드로 불러올 수 있어요.</p></div></header>
+    <div class="in page stack">
+      <section class="block stack" aria-label="공유 링크 빠른 가져오기">
+        <div class="title"><h2>공유 링크로 레시피 바로 가져오기</h2><span class="badge shared">로그인 불필요</span></div>
+        <form id="share-import-form" class="nl-bar">
+          <input class="field" id="share-import-url" placeholder="https://share-h5.xbloom.com/?id=..." autocapitalize="off" autocomplete="off">
+          <button type="submit" class="btn main sm" ${shareImporting ? 'disabled' : ''}>${shareImporting ? '불러오는 중…' : '바로 가져오기'}</button>
+        </form>
+        <p id="share-import-status" class="small ${shareImportMsg.includes('실패') || shareImportMsg.includes('형식') ? 'warn' : 'soft'}" role="alert">${esc(shareImportMsg)}</p>
+      </section>
+      <div class="block"><div id="account"></div></div>
+      <p class="small more"><a class="link" href="#connect">Colab 결과나 공유 링크로 연결</a></p>
+    </div>`;
 
-  function save(result) { links = importText(recipes, links, JSON.stringify(result), nowIso()).store; write(KEY, links); }
+  function save(result) { links = importText(coreRecipes, links, JSON.stringify(result), nowIso()).store; write(KEY, links); }
 
   function parseRoute() {
     let raw = '';
@@ -662,20 +898,30 @@
 
   function render() {
     const { name, params } = parseRoute();
-    const r = recipes.find(x => x.slug === name);
-    const linking = /^account(?:-(.+))?$/.exec(name), first = linking && recipes.find(x => x.slug === linking[1]);
+    const r = findRecipe(name);
+    const linking = /^account(?:-(.+))?$/.exec(name), first = linking && coreRecipes.find(x => x.slug === linking[1]);
     if (r && last !== r.slug) { last = r.slug; detailScale = 1; write(LAST, last); }
 
     if (linking) {
       view.innerHTML = account(first);
-      BrewAccount.mount(document.getElementById('account'), { recipes, first: first && first.slug, save });
+      BrewAccount.mount(document.getElementById('account'), {
+        recipes: coreRecipes,
+        first: first && first.slug,
+        save,
+        onImportRecipes(items) {
+          const n = upsertCustomRecipes(items);
+          notify(`내 계정의 레시피 ${n}종을 대시보드에 추가했어요`);
+        },
+      });
     } else if (r) {
       view.innerHTML = detail(r);
+    } else if (name === 'ai') {
+      view.innerHTML = aiStudioPage(params);
     } else if (name === 'schedule') {
       view.innerHTML = schedulePage(params);
       const legacyMount = document.getElementById('schedule-legacy-mount');
       if (legacyMount && window.brewSchedule) {
-        const targetR = recipes.find(x => x.slug === schedSlug) || recipes[0];
+        const targetR = coreRecipes.find(x => x.slug === schedSlug) || coreRecipes[0];
         window.brewSchedule(legacyMount, { slug: targetR.slug, fingerprint: targetR.fingerprint, title: targetR.title, config: targetR.config, ice: targetR.ice || 0 });
       }
     } else if (name === 'kiosk') {
@@ -691,6 +937,7 @@
     document.getElementById('bean-shops').hidden = name !== 'beans';
     const tab = linking || name === 'connect' ? 'connect'
       : name === 'beans' ? 'beans'
+      : name === 'ai' ? 'ai'
       : name === 'schedule' ? 'schedule'
       : name === 'kiosk' ? 'kiosk'
       : 'recipes';
@@ -698,6 +945,7 @@
       a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
     }
     document.title = r ? `${r.title} · 지훈의 브루 레시피`
+      : name === 'ai' ? 'AI 스튜디오 · 지훈의 브루 레시피'
       : name === 'schedule' ? '예약 추출 · 지훈의 브루 레시피'
       : name === 'kiosk' ? '거치 대시보드 · 지훈의 브루 레시피'
       : name === 'beans' ? '원두 · 지훈의 브루 레시피'
@@ -707,7 +955,6 @@
     renderNight();
   }
 
-  // 실시간 시계 & 예약 카운트다운 경량 갱신
   setInterval(() => {
     const kc = document.getElementById('kiosk-clock');
     if (kc) kc.textContent = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
@@ -737,7 +984,7 @@
   const show = () => { render(); scrollTo(0, 0); const h1 = view.querySelector('h1'); if (h1) h1.focus({ preventScroll: true }); };
   function finish(store, items) { links = store; report = items; write(KEY, links); show(); }
   function apply(text, id) {
-    try { const outRes = importText(recipes, links, text, nowIso()); finish(outRes.store, outRes.items); } catch (e) { fail(e.message, id); }
+    try { const outRes = importText(coreRecipes, links, text, nowIso()); finish(outRes.store, outRes.items); } catch (e) { fail(e.message, id); }
   }
   async function paste() {
     let text;
@@ -753,6 +1000,9 @@
     const hit = e.target.closest('.curve [data-pour], .pour');
     if (!hit) return;
     for (const n of view.querySelectorAll('.curve [data-pour], .pour')) n.classList.toggle('on', n.dataset.pour === hit.dataset.pour);
+    const info = hit.dataset.info || view.querySelector(`.curve [data-pour="${hit.dataset.pour}"]`)?.dataset.info;
+    const readout = view.querySelector('[data-pour-readout]');
+    if (info && readout) readout.textContent = info;
   }
   view.addEventListener('pointerover', mark);
 
@@ -769,7 +1019,7 @@
   }
 
   async function handleBleBrew(slug) {
-    const base = recipes.find(x => x.slug === slug);
+    const base = findRecipe(slug);
     if (!base) return;
     const target = parseRoute().name === slug ? scaleRecipe(base, detailScale) : base;
     try {
@@ -786,11 +1036,7 @@
 
   document.addEventListener('click', async e => {
     const skinBtn = e.target.closest('[data-set-skin]');
-    if (skinBtn) {
-      applySkin(skinBtn.dataset.setSkin);
-      notify(`${skinBtn.textContent} 스킨으로 바꿨어요`);
-      return;
-    }
+    if (skinBtn) { applySkin(skinBtn.dataset.setSkin); notify(`${skinBtn.textContent} 스킨으로 바꿨어요`); return; }
     if (e.target.closest('[data-ble-connect]')) { await handleBleConnect(); return; }
     if (e.target.closest('[data-ble-stop]')) {
       try { await ble.emergencyStop(); addLog('stop', '비상 정지 명령 전송'); notify('비상 정지 명령을 보냈어요'); }
@@ -806,37 +1052,16 @@
       return;
     }
     const brewBtn = e.target.closest('[data-ble-brew]');
-    if (brewBtn) {
-      if (sheet.open) sheet.close();
-      await handleBleBrew(brewBtn.dataset.bleBrew);
-      return;
-    }
-    if (e.target.closest('[data-open-night]')) {
-      nightMode = true;
-      ble.keepAwake(true);
-      renderNight();
-      return;
-    }
-    if (e.target.closest('[data-close-night]')) {
-      nightMode = false;
-      if (!bleState.schedule) ble.keepAwake(false);
-      renderNight();
-      return;
-    }
-    if (e.target.closest('[data-sched-cancel]')) {
-      ble.stopSchedule();
-      addLog('cancel', '예약 추출 취소됨');
-      notify('예약을 취소했어요');
-      render();
-      return;
-    }
+    if (brewBtn) { if (sheet.open) sheet.close(); await handleBleBrew(brewBtn.dataset.bleBrew); return; }
+    if (e.target.closest('[data-open-night]')) { nightMode = true; ble.keepAwake(true); renderNight(); return; }
+    if (e.target.closest('[data-close-night]')) { nightMode = false; if (!bleState.schedule) ble.keepAwake(false); renderNight(); return; }
+    if (e.target.closest('[data-sched-cancel]')) { ble.stopSchedule(); addLog('cancel', '예약 추출 취소됨'); notify('예약을 취소했어요'); render(); return; }
     const copyBtn = e.target.closest('[data-copy-text]');
     if (copyBtn) {
       try { await navigator.clipboard.writeText(copyBtn.dataset.copyText); notify('Bluefy 단축어 주소를 복사했어요'); }
       catch { notify('주소를 길게 눌러 직접 복사해 주세요'); }
       return;
     }
-    // 검색 드롭다운 바깥 클릭 시 닫기
     const foundBox = document.getElementById('found');
     if (foundBox && !foundBox.hidden && !e.target.closest('#search')) foundBox.hidden = true;
   });
@@ -845,10 +1070,102 @@
     mark(e);
     const row = e.target.closest('[data-pick]');
     if (row) { pick(row.dataset.pick); return; }
+    const filterBtn = e.target.closest('[data-list-filter]');
+    if (filterBtn) { listFilter = filterBtn.dataset.listFilter; render(); return; }
     const scaleBtn = e.target.closest('[data-scale]');
     if (scaleBtn) { detailScale = Number(scaleBtn.dataset.scale); render(); return; }
     const modeBtn = e.target.closest('[data-sched-mode]');
     if (modeBtn) { schedMode = modeBtn.dataset.schedMode; render(); return; }
+    const aiTabBtn = e.target.closest('[data-ai-tab]');
+    if (aiTabBtn) { aiTab = aiTabBtn.dataset.aiTab; render(); return; }
+    const dialTasteBtn = e.target.closest('[data-dial-taste]');
+    if (dialTasteBtn) {
+      dialTaste = dialTasteBtn.dataset.dialTaste;
+      dialResult = AI.dialInRecipe(findRecipe(dialSlug) || coreRecipes[0], dialTaste);
+      render();
+      return;
+    }
+    const aiLaunch = e.target.closest('[data-ai-launch]');
+    if (aiLaunch) {
+      const text = AI.buildBeanPrompt(aiBean);
+      try { await navigator.clipboard.writeText(text); notify('프롬프트를 복사하고 AI 창을 열었어요'); }
+      catch { notify('AI 창을 열었어요. 아래 프롬프트를 복사해 붙여 넣어 주세요'); }
+      window.open(aiLaunch.dataset.aiLaunch, '_blank', 'noopener');
+      return;
+    }
+    if (e.target.closest('[data-copy-prompt]')) {
+      try { await navigator.clipboard.writeText(AI.buildBeanPrompt(aiBean)); notify('원두 레시피 프롬프트를 복사했어요'); }
+      catch { notify('미리보기 칸을 길게 눌러 복사해 주세요'); }
+      return;
+    }
+    if (e.target.id === 'ai-paste-clip') {
+      try {
+        const text = await navigator.clipboard.readText();
+        aiPreviewRecipe = AI.parseRecipeInput(text, { source: 'ai' });
+        notify(`‘${aiPreviewRecipe.title}’ 레시피를 읽었어요`);
+        render();
+      } catch (err) {
+        fail(err.message || '클립보드에서 레시피 JSON을 읽지 못했어요.', 'ai-import-err');
+      }
+      return;
+    }
+    if (e.target.id === 'ai-parse-btn') {
+      try {
+        aiPreviewRecipe = AI.parseRecipeInput(document.getElementById('ai-json-input').value, { source: 'ai' });
+        notify(`‘${aiPreviewRecipe.title}’ 미리보기를 불러왔어요`);
+        render();
+      } catch (err) {
+        fail(err.message, 'ai-import-err');
+      }
+      return;
+    }
+    if (e.target.id === 'ai-save-preview' && aiPreviewRecipe) {
+      upsertCustomRecipes(aiPreviewRecipe);
+      last = aiPreviewRecipe.slug; write(LAST, last);
+      notify(`‘${aiPreviewRecipe.title}’ 레시피를 대시보드에 저장했어요`);
+      location.hash = '#' + aiPreviewRecipe.slug;
+      return;
+    }
+    if (e.target.id === 'ai-save-brew' && aiPreviewRecipe) {
+      const saved = aiPreviewRecipe;
+      upsertCustomRecipes(saved);
+      last = saved.slug; write(LAST, last);
+      await handleBleBrew(saved.slug);
+      return;
+    }
+    if (e.target.id === 'ai-save-schedule' && aiPreviewRecipe) {
+      const saved = aiPreviewRecipe;
+      upsertCustomRecipes(saved);
+      location.hash = `#schedule?recipe=${encodeURIComponent(saved.slug)}`;
+      return;
+    }
+    if (e.target.id === 'dial-save-btn' && dialResult) {
+      upsertCustomRecipes(dialResult.recipe);
+      last = dialResult.recipe.slug; write(LAST, last);
+      notify(`‘${dialResult.recipe.title}’ 조정 레시피를 저장했어요`);
+      location.hash = '#' + dialResult.recipe.slug;
+      return;
+    }
+    if (e.target.id === 'dial-brew-btn' && dialResult) {
+      upsertCustomRecipes(dialResult.recipe);
+      await handleBleBrew(dialResult.recipe.slug);
+      return;
+    }
+    if (e.target.id === 'ai-copy-consult') {
+      const base = findRecipe(dialSlug) || coreRecipes[0];
+      const tasteObj = AI.TASTES.find(t => t.key === dialTaste) || AI.TASTES[0];
+      const txt = AI.buildConsultPrompt(base, tasteObj.label);
+      try { await navigator.clipboard.writeText(txt); notify('AI 바리스타 상담 프롬프트를 복사했어요'); }
+      catch { notify('클립보드 복사를 허용해 주세요'); }
+      return;
+    }
+    const delBtn = e.target.closest('[data-delete-custom]');
+    if (delBtn) {
+      removeCustomRecipe(delBtn.dataset.deleteCustom);
+      notify('가져온 레시피를 목록에서 삭제했어요');
+      location.hash = '#';
+      return;
+    }
     const htBtn = e.target.closest('[data-hot-temp]');
     if (htBtn) { hotTemp = Number(htBtn.dataset.hotTemp); render(); return; }
     const hvBtn = e.target.closest('[data-hot-vol]');
@@ -863,17 +1180,16 @@
       return;
     }
     if (e.target.id === 'q-clear' || e.target.id === 'reset-filter') {
-      homeQuery = '';
+      homeQuery = ''; listFilter = 'all';
       render();
-      const qEl = document.getElementById('q');
-      if (qEl) qEl.focus();
+      document.getElementById('q')?.focus();
       return;
     }
     if (e.target.id === 'clear-log') { bleLog = []; write(LOG_KEY, bleLog); render(); return; }
     if (e.target.id === 'paste') paste();
     if (e.target.id === 'apply') apply(document.getElementById('code').value);
     if (e.target.id === 'one') {
-      const store = { ...links }, item = plainLink(recipes, store, document.getElementById('which').value, document.getElementById('url').value, nowIso());
+      const store = { ...links }, item = plainLink(coreRecipes, store, document.getElementById('which').value, document.getElementById('url').value, nowIso());
       item.outcome === 'invalid' ? fail('share-h5.xbloom.com으로 시작하는 공식 공유 링크를 넣어 주세요.', 'error-one') : finish(store, [item]);
     }
     if (e.target.id === 'share') {
@@ -893,22 +1209,57 @@
       const btn = document.getElementById('run-hot-water');
       if (btn) btn.textContent = `온수 ${hotVol}ml (${hotTemp}°C) 추출`;
     }
+    if (['ai-bean-name', 'ai-dose', 'ai-goal'].includes(e.target.id)) {
+      aiBean.bean = document.getElementById('ai-bean-name')?.value || '';
+      aiBean.dose = Number(document.getElementById('ai-dose')?.value) || 15;
+      aiBean.goal = document.getElementById('ai-goal')?.value || '';
+      const pre = document.getElementById('ai-prompt-preview');
+      if (pre) pre.textContent = AI.buildBeanPrompt(aiBean);
+    }
   });
 
-  view.addEventListener('submit', e => {
+  view.addEventListener('submit', async e => {
     if (e.target.id === 'search') {
       e.preventDefault();
       const q = document.getElementById('q').value.trim();
       const firstInternal = document.querySelector('#found a[data-hit-internal="1"]');
-      if (firstInternal) {
-        document.getElementById('found').hidden = true;
-        firstInternal.click();
-        return;
-      }
+      if (firstInternal) { document.getElementById('found').hidden = true; firstInternal.click(); return; }
       homeQuery = q;
       render();
       const qEl = document.getElementById('q');
       if (qEl) { qEl.focus(); qEl.setSelectionRange(q.length, q.length); }
+      return;
+    }
+    if (e.target.id === 'nl-sched-form') {
+      e.preventDefault();
+      const text = document.getElementById('nl-sched-input').value;
+      const parsed = AI.parseNaturalSchedule(text, allRecipes());
+      if (!parsed || !parsed.recipe) { notify('시간과 레시피를 알아듣지 못했어요. 예: 내일 오전 7시 VIA HOT'); return; }
+      schedSlug = parsed.recipe.slug;
+      schedTime = parsed.time;
+      schedRepeat = parsed.repeat;
+      schedMode = 'iphone';
+      notify(`${parsed.time} · ${parsed.recipe.title} (${parsed.repeat === 'daily' ? '매일' : '1회'})로 채웠어요`);
+      render();
+      return;
+    }
+    if (e.target.id === 'share-import-form') {
+      e.preventDefault();
+      const rawUrl = document.getElementById('share-import-url').value.trim();
+      shareImporting = true; shareImportMsg = ''; render();
+      try {
+        const imported = await BrewAccount.importSharedLink(rawUrl);
+        upsertCustomRecipes(imported);
+        aiPreviewRecipe = imported;
+        last = imported.slug; write(LAST, last);
+        shareImportMsg = `‘${imported.title}’ (${imported.water}ml) 레시피를 가져와 대시보드에 추가했어요.`;
+        notify(`‘${imported.title}’ 공유 레시피를 가져왔어요`);
+      } catch (err) {
+        shareImportMsg = err.message || '공유 레시피 불러오기에 실패했어요.';
+      } finally {
+        shareImporting = false;
+        render();
+      }
       return;
     }
     if (e.target.id === 'iphone-sched-form') {
@@ -916,7 +1267,7 @@
       schedSlug = document.getElementById('sched-recipe').value;
       schedTime = document.getElementById('sched-time').value;
       schedRepeat = document.getElementById('sched-repeat').value;
-      const r = recipes.find(x => x.slug === schedSlug);
+      const r = findRecipe(schedSlug);
       const targetTs = BLE.nextScheduleTimestamp(schedTime);
       if (!r || !targetTs) { notify('올바른 레시피와 시각을 선택해 주세요'); return; }
       if (targetTs - Date.now() < 35000) { notify('준비 점검을 위해 최소 1분 뒤 시각을 선택해 주세요'); return; }
@@ -955,6 +1306,20 @@
       render();
       return;
     }
+    if (['ai-roast', 'ai-process', 'ai-style'].includes(e.target.id)) {
+      aiBean.roast = document.getElementById('ai-roast').value;
+      aiBean.process = document.getElementById('ai-process').value;
+      aiBean.style = document.getElementById('ai-style').value;
+      const pre = document.getElementById('ai-prompt-preview');
+      if (pre) pre.textContent = AI.buildBeanPrompt(aiBean);
+      return;
+    }
+    if (e.target.id === 'dial-recipe') {
+      dialSlug = e.target.value;
+      dialResult = AI.dialInRecipe(findRecipe(dialSlug) || coreRecipes[0], dialTaste);
+      render();
+      return;
+    }
     if (e.target.id === 'sched-recipe' || e.target.id === 'sc-recipe' || e.target.id === 'bleui-recipe') {
       schedSlug = e.target.value;
       render();
@@ -964,7 +1329,7 @@
     if (e.target.id === 'sched-repeat') { schedRepeat = e.target.value; return; }
     if (e.target.id === 'file' && e.target.files[0]) apply(await e.target.files[0].text(), 'error-file');
     if (e.target.id === 'brewed') {
-      const r = recipes.find(x => x.slug === parseRoute().name);
+      const r = findRecipe(parseRoute().name);
       if (e.target.checked) brewed[r.slug] = r.fingerprint; else delete brewed[r.slug];
       write(BREWED, brewed);
       notify(canStore ? (e.target.checked ? '추출 확인을 저장했어요' : '추출 확인을 해제했어요') : '이 기기에 저장하지 못했어요');

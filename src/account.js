@@ -144,8 +144,103 @@
     return { status: 'pending', url: '', detail: '저장 요청은 보냈지만 목록에 아직 없어요. 앱에서 확인한 뒤 다시 시도해 주세요' };
   }
 
+  // 클라우드 / 공유 링크 recipeVo 를 홈페이지 표준 레시피 형식으로 변환
+  function normalizeCloudRecipe(vo, meta = {}) {
+    if (!vo || typeof vo !== 'object') throw new Error('레시피 정보를 읽지 못했어요.');
+    let rawPours = vo.pourList;
+    if ((!Array.isArray(rawPours) || !rawPours.length) && typeof vo.pourDataJSONStr === 'string') {
+      try { rawPours = JSON.parse(vo.pourDataJSONStr); } catch { rawPours = []; }
+    }
+    if (!Array.isArray(rawPours) || !rawPours.length) {
+      throw new Error('이 항목에는 푸어 단계 정보가 없어 가져올 수 없어요.');
+    }
+    const pourList = rawPours.map((p, i) => ({
+      theName: p.theName || (i === 0 ? 'Bloom' : `Pour${i}`),
+      volume: Math.max(5, Math.round(Number(p.volume) || 0)),
+      temperature: Number(p.temperature) === 0 ? 0 : Math.round(Number(p.temperature) || 93),
+      flowRate: Math.round((Number(p.flowRate) || 3.0) * 10) / 10,
+      pattern: [1, 2, 3].includes(Number(p.pattern)) ? Number(p.pattern) : 3,
+      pausing: Math.max(0, Math.round(Number(p.pausing) || 0)),
+      isEnableVibrationBefore: Number(p.isEnableVibrationBefore) === 1 ? 1 : 2,
+      isEnableVibrationAfter: Number(p.isEnableVibrationAfter) === 1 ? 1 : 2,
+    }));
+    const water = pourList.reduce((s, p) => s + p.volume, 0);
+    const dose = Math.round((Number(vo.dose) || 15) * 10) / 10;
+    const grandWater = Math.round((water / dose) * 100) / 100;
+    const grinderSize = Math.round(Number(vo.grinderSize) || 60);
+    const rpm = Math.round(Number(vo.rpm) || 80);
+    const title = String(vo.theName || meta.title || '내 xBloom 레시피').trim();
+    const shareUrl = root.Brew.officialUrl(vo.shareRecipeLink || meta.shareUrl || '');
+    const idSeed = String(vo.tableId || meta.id || title).replace(/[^a-zA-Z0-9가-힣]/g, '').slice(0, 18);
+    let hCode = 0;
+    for (const ch of `${title}:${water}:${grinderSize}`) hCode = ((hCode << 5) - hCode + ch.charCodeAt(0)) | 0;
+    const source = meta.source || (shareUrl ? 'shared' : 'cloud');
+    const slug = `xb-${idSeed.toLowerCase() || 'cloud'}-${Math.abs(hCode).toString(36).slice(0, 5)}`;
+    const bypassOn = Number(vo.isEnableBypassWater) === 1 && Number(vo.bypassVolume) > 0 ? 1 : 2;
+    const bypassVol = bypassOn === 1 ? Math.round(Number(vo.bypassVolume) || 0) : 0;
+    const bypassTempRaw = vo.bypassTemp ?? vo.bypassTemperature;
+    const bypassTemperature = Number(bypassTempRaw) === 0 ? 0 : (bypassOn === 1 ? Math.round(Number(bypassTempRaw) || 85) : 0);
+
+    return {
+      slug,
+      title,
+      tag: source === 'shared' ? '공유 레시피' : '내 xBloom',
+      water,
+      notes: shareUrl ? ['xBloom 공유 링크에서 가져온 레시피예요.'] : ['내 xBloom 계정에서 가져온 레시피예요.'],
+      source,
+      ...(shareUrl ? { shareUrl } : {}),
+      fingerprint: `xb-${slug}-${water}-${grinderSize}`,
+      config: {
+        theName: title,
+        dose,
+        grandWater,
+        grinderSize,
+        rpm,
+        cupType: Number(vo.cupType) || 2,
+        adaptedModel: Number(vo.adaptedModel) || 1,
+        isEnableBypassWater: bypassOn,
+        bypassVolume: bypassVol,
+        ...(bypassOn === 1 ? { bypassTemperature } : {}),
+        isSetGrinderSize: 1,
+        pourList,
+      },
+    };
+  }
+
+  async function importSharedLink(rawLink) {
+    const url = root.Brew.officialUrl(rawLink);
+    if (!url) throw new Error('https://share-h5.xbloom.com/?id=... 형식의 공식 공유 링크를 넣어 주세요.');
+    const vo = await fetchShared(url);
+    if (!vo) throw new Error('공유 링크에서 레시피 상세 정보를 받지 못했어요.');
+    return normalizeCloudRecipe(vo, { shareUrl: url, source: 'shared' });
+  }
+
+  // ---- 세션 저장 (비밀번호는 저장하지 않고 로그인 토큰만 유지) ----
+  const SESSION_KEY = 'brew-xbloom-session';
+  function loadSession(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+    try {
+      if (!storage) return null;
+      const raw = JSON.parse(storage.getItem(SESSION_KEY));
+      if (!raw || !Number(raw.memberId) || !raw.token) return null;
+      return { memberId: Number(raw.memberId), token: String(raw.token), email: String(raw.email || '') };
+    } catch { return null; }
+  }
+  function saveSession(s, persist = true, storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+    if (!storage) return;
+    try {
+      if (persist && s && Number(s.memberId) && s.token) {
+        storage.setItem(SESSION_KEY, JSON.stringify({ memberId: Number(s.memberId), token: String(s.token), email: String(s.email || '') }));
+      } else {
+        storage.removeItem(SESSION_KEY);
+      }
+    } catch {}
+  }
+  function clearSession(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+    try { if (storage) storage.removeItem(SESSION_KEY); } catch {}
+  }
+
   // ---- 화면 ----
-  let session = null; // 새로고침하거나 닫으면 사라진다
+  let session = loadSession();
 
   function h(tag, props, ...kids) {
     const n = Object.assign(document.createElement(tag), props);
@@ -153,8 +248,8 @@
     return n;
   }
 
-  // 옵션: recipes 원장, first 먼저 보여 줄 slug, save(report) 결과를 홈페이지 저장소에 반영
-  function mount(box, { recipes, first, save }) {
+  // 옵션: recipes 원장, first 먼저 보여 줄 slug, save(report), onImportRecipes(list)
+  function mount(box, { recipes, first, save, onImportRecipes }) {
     const ordered = [...recipes].sort((a, b) => (b.slug === first) - (a.slug === first));
     const results = new Map();
     let others = [], busy = '', message = '';
@@ -168,7 +263,7 @@
       if (busy) return;
       busy = label; message = ''; draw();
       try { await work(); } catch (e) {
-        if (e instanceof Rejected) { session = null; message = `xBloom이 요청을 받지 않았어요. 다시 로그인해 주세요. (${e.message})`; }
+        if (e instanceof Rejected) { session = null; clearSession(); message = `세션이 만료되었거나 요청이 거절됐어요. 다시 로그인해 주세요. (${e.message})`; }
         else message = 'xBloom 서버와 통신하지 못했어요. 연결을 확인하고 다시 시도해 주세요.';
       }
       busy = ''; draw();
@@ -185,16 +280,37 @@
       for (const r of targets) { busy = `${r.title} 등록하는 중`; draw(); record(r, await register(session, r.config)); }
     });
 
+    async function resolveCloudRow(o) {
+      const link = root.Brew.officialUrl(o.shareRecipeLink || '');
+      let vo = o;
+      if ((!(vo.pourList && vo.pourList.length) && !vo.pourDataJSONStr) && link) {
+        vo = await fetchShared(link);
+      }
+      return normalizeCloudRecipe(vo, { shareUrl: link, source: link ? 'shared' : 'cloud', id: o.tableId });
+    }
+
+    const importCloudRows = rows => run('계정 레시피 가져오는 중', async () => {
+      const imported = [];
+      for (const o of rows) {
+        try { imported.push(await resolveCloudRow(o)); } catch {}
+      }
+      if (!imported.length) { message = '가져올 수 있는 푸어 정보가 있는 레시피를 찾지 못했어요.'; return; }
+      if (onImportRecipes) onImportRecipes(imported);
+      message = `내 계정의 레시피 ${imported.length}종을 홈페이지에 가져왔어요.`;
+    });
+
     function loginForm() {
       const email = h('input', { type: 'email', id: 'xb-email', name: 'username', autocomplete: 'username', required: true, className: 'field' });
       const password = h('input', { type: 'password', id: 'xb-password', name: 'password', autocomplete: 'current-password', required: true, className: 'field' });
+      const remember = h('input', { type: 'checkbox', id: 'xb-remember', checked: true });
       const alertBox = h('p', { className: 'warn', role: 'alert' }, message);
       const form = h('form', { noValidate: true },
         h('label', { htmlFor: 'xb-email' }, 'xBloom 이메일'), email,
         h('label', { htmlFor: 'xb-password' }, 'xBloom 비밀번호'), password,
+        h('label', { className: 'check', style: 'border-top:1px solid var(--line);margin-bottom:10px' }, remember, '로그인 상태 유지 (이 기기에서 재로그인 생략)'),
         alertBox,
         h('button', { className: 'btn main', disabled: Boolean(busy) }, busy || '로그인하고 계정 확인'),
-        h('p', { className: 'small soft note' }, '이 기기에서 xBloom 서버로 바로 로그인해요. 비밀번호와 로그인 정보는 저장하지 않아 페이지를 닫으면 사라져요. xBloom 공식 페이지는 아니에요.'));
+        h('p', { className: 'small soft note' }, '비밀번호는 저장하지 않아요. 로그인 상태 유지를 켜면 세션 토큰만 이 브라우저에 보관해 새로고침해도 유지되며, 로그아웃하면 즉시 삭제돼요. xBloom 공식 페이지는 아니에요.'));
       form.onsubmit = e => {
         e.preventDefault();
         if (busy) return;
@@ -205,9 +321,14 @@
           (!id ? email : password).focus();
           return;
         }
+        const keep = remember.checked;
         password.value = '';
         run('확인하는 중', async () => {
-          try { session = await login(id, secret); } catch (error) {
+          try {
+            const logged = await login(id, secret);
+            session = { ...logged, email: id };
+            saveSession(session, keep);
+          } catch (error) {
             if (error instanceof Rejected) { message = `로그인하지 못했어요. 이메일과 비밀번호를 확인해 주세요. (${error.message})`; return; }
             throw error;
           }
@@ -233,21 +354,34 @@
       const absent = ordered.filter(r => (results.get(r.slug) || {}).status === 'absent');
       const linked = [...results.values()].filter(r => ['created', 'matched'].includes(r.status)).length;
       box.replaceChildren(
-        h('p', { role: 'status' }, busy || `6종 중 ${linked}종이 계정에 맞게 저장돼 있어요.`),
-        h('p', { className: 'warn', role: 'alert' }, message),
+        h('p', { className: 'small soft', style: 'margin-bottom:6px' }, session.email ? `로그인 유지 중 · ${session.email}` : '로그인 상태 유지 중'),
+        h('p', { role: 'status' }, busy || `기본 ${ordered.length}종 중 ${linked}종이 계정에 맞게 저장돼 있어요.`),
+        h('p', { className: message.includes('가져왔어요') ? 'small' : 'warn', role: 'alert' }, message),
         absent.length > 1 && !busy ? h('button', { className: first ? 'btn' : 'btn main', type: 'button', onclick: () => add(absent) }, `없는 ${absent.length}종 모두 등록`) : '',
+        others.length ? h('div', { className: 'stack', style: 'margin-top:16px' },
+          h('div', { className: 'title' },
+            h('h3', {}, `내 계정의 다른 레시피 ${others.length}개`),
+            onImportRecipes ? h('button', { className: 'btn main sm', type: 'button', disabled: Boolean(busy), onclick: () => importCloudRows(others) }, '모두 대시보드로 가져오기') : ''),
+          h('ul', { className: 'files' }, ...others.map(o => {
+            const url = root.Brew.officialUrl(o.shareRecipeLink || '');
+            return h('li', {},
+              h('span', {}, String(o.theName || '이름 없음')),
+              h('div', { style: 'display:flex;gap:8px;align-items:center' },
+                onImportRecipes ? h('button', { className: 'btn subtle sm', type: 'button', disabled: Boolean(busy), onclick: () => importCloudRows([o]) }, '가져오기') : '',
+                url ? h('a', { className: 'link small', href: url, target: '_blank', rel: 'noopener' }, '공유 링크') : ''));
+          }))) : '',
         h('ul', { style: 'margin-top:16px' }, ...ordered.map(row)),
-        others.length ? h('details', {}, h('summary', {}, `계정의 다른 레시피 ${others.length}개`), h('ul', { className: 'files' }, ...others.map(o => {
-          const url = root.Brew.officialUrl(o.shareRecipeLink || '');
-          return h('li', {}, h('span', {}, String(o.theName || '이름 없음')), url ? h('a', { href: url, target: '_blank', rel: 'noopener' }, '열기') : h('span', { className: 'soft' }, '링크 없음'));
-        }))) : '',
-        h('button', { className: 'btn', type: 'button', disabled: Boolean(busy), onclick: () => run('확인하는 중', refresh) }, '계정 다시 확인'),
-        h('button', { className: 'link', type: 'button', disabled: Boolean(busy), onclick: () => { session = null; results.clear(); others = []; message = ''; draw(); } }, '로그아웃'));
+        h('button', { className: 'btn subtle', type: 'button', disabled: Boolean(busy), onclick: () => run('확인하는 중', refresh) }, '계정 다시 확인'),
+        h('button', { className: 'link', type: 'button', disabled: Boolean(busy), onclick: () => { session = null; clearSession(); results.clear(); others = []; message = ''; draw(); } }, '로그아웃'));
     }
 
     draw();
     if (session) run('확인하는 중', refresh);
   }
 
-  root.BrewAccount = { encrypt, serialize, login, readList, judge, register, differences, mount };
+  root.BrewAccount = {
+    encrypt, serialize, login, readList, judge, register, differences,
+    fetchShared, normalizeCloudRecipe, importSharedLink,
+    loadSession, saveSession, clearSession, getSession: () => session, mount,
+  };
 })(globalThis);

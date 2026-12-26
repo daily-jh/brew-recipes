@@ -1,0 +1,325 @@
+// 간편 AI 연동 엔진: 원두 프롬프트 생성, AI JSON/bleUI 레시피 파서,
+// 테이스팅 피드백 즉시 미세조정(Dial-in), 자연어 예약 문장 파서.
+// 브라우저(window.BrewAI)와 Node 테스트(globalThis.BrewAI) 모두에서 동작한다.
+(function (root) {
+  const CLAUDE_ARTIFACT = 'https://claude.ai/artifact/NKQzASmYVfzgHmti58Q7F8';
+  const PATTERN_MAP = {
+    1: 1, 2: 2, 3: 3,
+    center: 1, 중앙: 1,
+    circle: 2, ring: 2, 원형: 2,
+    spiral: 3, 나선: 3,
+  };
+
+  function clamp(n, min, max, fallback) {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return fallback;
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function slugify(name) {
+    const base = String(name || 'ai-recipe')
+      .toLowerCase()
+      .replace(/[^a-z0-9가-힣]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 28);
+    let hash = 0;
+    for (const ch of String(name || '')) hash = ((hash << 5) - hash + ch.charCodeAt(0)) | 0;
+    return `ai-${base || 'brew'}-${Math.abs(hash).toString(36).slice(0, 5)}`;
+  }
+
+  function buildBeanPrompt(input = {}) {
+    const bean = String(input.bean || '싱글오리진 스페셜티 원두').trim();
+    const roast = String(input.roast || '라이트').trim();
+    const process = String(input.process || '워시드').trim();
+    const style = String(input.style || 'HOT').toUpperCase() === 'ICE' ? 'ICE' : 'HOT';
+    const goal = String(input.goal || '단맛과 밸런스').trim();
+    const dose = clamp(input.dose, 10, 20, 15);
+    const iceLine = style === 'ICE' ? '- 아이스(ICE) 추출이므로 서버 얼음(ice) 70~90g을 별도 표기하고 추출수는 150~170ml로 설계하세요.' : '- 핫(HOT) 추출이므로 총 추출수는 220~260ml 범위로 설계하세요.';
+
+    return [
+      'xBloom Studio 전용 푸어오버 레시피를 아래 JSON 형식 하나로만 만들어 주세요.',
+      '',
+      `[원두 정보]`,
+      `- 원두/로스터리: ${bean}`,
+      `- 배전도: ${roast} / 가공: ${process}`,
+      `- 방식: ${style} / 원두량: ${dose}g / 목표 컵 노트: ${goal}`,
+      iceLine,
+      '',
+      '[출력 JSON 형식 — 코드블록 안에 JSON만 포함]',
+      '```json',
+      JSON.stringify({
+        title: `${bean} (${style})`,
+        tag: `AI · ${roast} ${process}`,
+        ice: style === 'ICE' ? 80 : 0,
+        notes: ['추출 팁 한 줄'],
+        config: {
+          theName: `${bean} · AI`,
+          dose,
+          grinderSize: 60,
+          rpm: 80,
+          cupType: 2,
+          adaptedModel: 1,
+          isEnableBypassWater: 2,
+          bypassVolume: 0,
+          isSetGrinderSize: 1,
+          pourList: [
+            { volume: 45, temperature: 93, flowRate: 3.5, pattern: 3, pausing: 30, isEnableVibrationBefore: 1, isEnableVibrationAfter: 2 },
+            { volume: 95, temperature: 93, flowRate: 3.5, pattern: 3, pausing: 20, isEnableVibrationBefore: 2, isEnableVibrationAfter: 2 },
+            { volume: 85, temperature: 91, flowRate: 3.0, pattern: 2, pausing: 0, isEnableVibrationBefore: 2, isEnableVibrationAfter: 2 },
+          ],
+        },
+      }, null, 2),
+      '```',
+      '규칙: pattern은 1(중앙), 2(원형), 3(나선), 진동은 1(켬)/2(끔), 마지막 푸어의 pausing은 0으로 맞추세요.',
+    ].join('\n');
+  }
+
+  function buildConsultPrompt(recipe, tasteLabel, memo = '') {
+    const c = recipe.config;
+    const poursText = c.pourList.map((p, i) => `${i + 1}차 ${p.volume}ml / ${p.temperature}°C / ${p.flowRate}ml/s / 휴지 ${p.pausing}초`).join(', ');
+    return [
+      `xBloom Studio 레시피 '${recipe.title}' 추출 결과를 조정하고 싶어요.`,
+      `- 현재 세팅: 원두 ${c.dose}g, 추출수 ${recipe.water}ml, 분쇄도 ${c.grinderSize}, RPM ${c.rpm}`,
+      `- 푸어: ${poursText}`,
+      `- 맛 피드백: ${tasteLabel}${memo ? ` (${memo})` : ''}`,
+      '원인 분석 2줄과 개선된 xBloom JSON 레시피를 함께 알려 주세요.',
+    ].join('\n');
+  }
+
+  // Claude / ChatGPT / Gemini 응답 텍스트나 bleUI JSON, configs/*.json 을 모두 표준 레시피로 정규화
+  function extractJsonBlock(text) {
+    const raw = String(text || '').trim();
+    if (!raw) throw new Error('붙여 넣은 내용이 비어 있어요.');
+    const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(raw);
+    const candidate = fenced ? fenced[1].trim() : raw;
+    try { return JSON.parse(candidate); } catch {}
+    const start = candidate.indexOf('{');
+    const end = candidate.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      try { return JSON.parse(candidate.slice(start, end + 1)); } catch {}
+    }
+    throw new Error('JSON 형식의 레시피를 찾지 못했어요. AI 응답의 JSON 블록을 복사해 붙여 넣어 주세요.');
+  }
+
+  function normalizePour(p, idx) {
+    const volume = Math.round(clamp(p.volume ?? p.water, 5, 500, 50));
+    const rawTemp = p.temperature ?? p.temp;
+    const temperature = Number(rawTemp) === 0 ? 0 : Math.round(clamp(rawTemp, 40, 99, 93));
+    const flowRate = Math.round(clamp(p.flowRate ?? p.flow, 1.0, 4.5, 3.5) * 10) / 10;
+    const patKey = typeof p.pattern === 'string' ? p.pattern.toLowerCase().trim() : p.pattern;
+    const pattern = PATTERN_MAP[patKey] || 3;
+    const pausing = Math.round(clamp(p.pausing ?? p.wait, 0, 180, 0));
+    const vibBefore = (p.isEnableVibrationBefore === 1 || p.agitation_before === true) ? 1 : 2;
+    const vibAfter = (p.isEnableVibrationAfter === 1 || p.agitation_after === true) ? 1 : 2;
+    return {
+      theName: p.theName || (idx === 0 ? 'Bloom' : `Pour${idx}`),
+      volume,
+      temperature,
+      flowRate,
+      pattern,
+      pausing,
+      isEnableVibrationBefore: vibBefore,
+      isEnableVibrationAfter: vibAfter,
+    };
+  }
+
+  function parseRecipeInput(text, opts = {}) {
+    const obj = typeof text === 'string' ? extractJsonBlock(text) : text;
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+      throw new Error('올바른 레시피 객체 형식이 아니에요.');
+    }
+    const cfg = (obj.config && typeof obj.config === 'object') ? obj.config
+      : (obj.recipe && typeof obj.recipe === 'object') ? obj.recipe
+      : obj;
+
+    let rawPours = cfg.pourList || cfg.steps || obj.pourList || obj.steps;
+    if (typeof rawPours === 'string') {
+      try { rawPours = JSON.parse(rawPours); } catch { rawPours = []; }
+    }
+    if (!Array.isArray(rawPours) || !rawPours.length) {
+      throw new Error('푸어 단계(pourList 또는 steps)가 없는 레시피예요.');
+    }
+
+    const pourList = rawPours.map((p, i) => normalizePour(p, i));
+    const water = pourList.reduce((sum, p) => sum + p.volume, 0);
+    const dose = Math.round(clamp(cfg.dose ?? obj.dose, 5, 30, 15) * 10) / 10;
+    const grinderSize = Math.round(clamp(cfg.grinderSize ?? cfg.grind_size ?? obj.grinderSize, 1, 80, 60));
+    const rpm = Math.round(clamp(cfg.rpm ?? cfg.grind_rpm ?? obj.rpm, 60, 120, 80));
+    const grandWater = Math.round((water / dose) * 100) / 100;
+    const bypassVol = Math.round(clamp(cfg.bypassVolume ?? cfg.bypass_volume, 0, 200, 0));
+    const bypassOn = (cfg.isEnableBypassWater === 1 || bypassVol > 0) ? 1 : 2;
+    const bypassTempRaw = cfg.bypassTemperature ?? cfg.bypassTemp ?? cfg.bypass_temp;
+    const bypassTemperature = Number(bypassTempRaw) === 0 ? 0 : (bypassOn === 1 ? Math.round(clamp(bypassTempRaw, 40, 99, 85)) : 0);
+
+    const title = String(obj.title || cfg.theName || cfg.name || 'AI 레시피').trim().slice(0, 60);
+    const theName = String(cfg.theName || title).trim().slice(0, 60);
+    const ice = Math.round(clamp(obj.ice ?? cfg.ice, 0, 300, 0));
+    const notes = Array.isArray(obj.notes)
+      ? obj.notes.map(n => String(n).trim()).filter(Boolean).slice(0, 5)
+      : (obj.note ? [String(obj.note).trim()] : []);
+
+    const source = opts.source || obj.source || 'ai';
+    const slug = opts.slug || obj.slug || slugify(title);
+    const tag = String(opts.tag || obj.tag || (source === 'cloud' ? '내 xBloom' : source === 'shared' ? '공유 레시피' : 'AI 생성')).slice(0, 24);
+    const shareUrl = opts.shareUrl || obj.shareUrl || '';
+
+    return {
+      slug,
+      title,
+      tag,
+      water,
+      ...(ice > 0 ? { ice } : {}),
+      notes,
+      source,
+      ...(shareUrl ? { shareUrl } : {}),
+      fingerprint: `custom-${slug}-${water}-${grinderSize}`,
+      config: {
+        theName,
+        dose,
+        grandWater,
+        grinderSize,
+        rpm,
+        cupType: Number(cfg.cupType) || 2,
+        adaptedModel: Number(cfg.adaptedModel) || 1,
+        isEnableBypassWater: bypassOn,
+        bypassVolume: bypassOn === 1 ? bypassVol : 0,
+        ...(bypassOn === 1 ? { bypassTemperature } : {}),
+        isSetGrinderSize: 1,
+        pourList,
+      },
+    };
+  }
+
+  // 맛 피드백 기반 즉시 미세조정 (Barista Dial-in)
+  const TASTES = [
+    { key: 'sour', label: '너무 시다 · 과소추출', summary: '분쇄도 -3, 온도 +2°C, 블룸 +5초' },
+    { key: 'bitter', label: '쓰고 떫다 · 과다추출', summary: '분쇄도 +3, 온도 -2°C, 유속 완화' },
+    { key: 'weak', label: '연하고 밍밍하다', summary: '원두 +1g, 분쇄도 -2' },
+    { key: 'strong', label: '진하고 무겁다', summary: '분쇄도 +2, 마지막 푸어 +15ml' },
+    { key: 'sweet', label: '단맛 · 바디 강화', summary: '하강 온도 프로필, 2차 후 진동 ON' },
+  ];
+
+  function dialInRecipe(baseRecipe, tasteKey) {
+    const c = baseRecipe.config;
+    const pours = c.pourList.map(p => ({ ...p }));
+    let dose = c.dose;
+    let grinderSize = c.grinderSize;
+    let reason = '';
+    let suffix = '';
+
+    if (tasteKey === 'sour') {
+      grinderSize = Math.max(1, grinderSize - 3);
+      for (const p of pours) if (p.temperature > 0) p.temperature = Math.min(96, p.temperature + 2);
+      pours[0].pausing = Math.min(60, pours[0].pausing + 5);
+      reason = '과소추출(산미 과다)을 줄이기 위해 분쇄도를 3단계 가늘게, 추출 온도를 2°C 높이고 블룸 휴지를 5초 늘렸어요.';
+      suffix = '산미 완화';
+    } else if (tasteKey === 'bitter') {
+      grinderSize = Math.min(80, grinderSize + 3);
+      for (const p of pours) {
+        if (p.temperature > 0) p.temperature = Math.max(85, p.temperature - 2);
+        p.flowRate = Math.max(2.0, Math.round((p.flowRate - 0.3) * 10) / 10);
+      }
+      reason = '과다추출(쓴맛·떫음)을 낮추기 위해 분쇄도를 3단계 굵게, 온도를 2°C 낮추고 유속을 부드럽게 줄였어요.';
+      suffix = '쓴맛 완화';
+    } else if (tasteKey === 'weak') {
+      dose = Math.min(22, Math.round((dose + 1) * 10) / 10);
+      grinderSize = Math.max(1, grinderSize - 2);
+      reason = '농도와 질감을 높이기 위해 원두를 1g 늘리고 분쇄도를 2단계 가늘게 조정했어요.';
+      suffix = '농도 강화';
+    } else if (tasteKey === 'strong') {
+      grinderSize = Math.min(80, grinderSize + 2);
+      pours[pours.length - 1].volume += 15;
+      reason = '무거운 농도를 깔끔하게 풀기 위해 분쇄도를 2단계 굵게 하고 마지막 푸어 물량을 15ml 더했어요.';
+      suffix = '깔끔 조정';
+    } else {
+      pours.forEach((p, i) => {
+        if (p.temperature > 0) p.temperature = Math.max(88, 93 - i);
+      });
+      if (pours[1]) pours[1].isEnableVibrationAfter = 1;
+      reason = '단맛과 라운드한 바디를 끌어내기 위해 93°C에서 점진 하강하는 온도 프로필과 2차 푸어 후 진동을 적용했어요.';
+      suffix = '단맛 강화';
+    }
+
+    const water = pours.reduce((sum, p) => sum + p.volume, 0);
+    const title = `${baseRecipe.title} (${suffix})`;
+    const adjusted = parseRecipeInput({
+      title,
+      tag: `AI 조정 · ${suffix}`,
+      ice: baseRecipe.ice || 0,
+      notes: [reason],
+      config: {
+        ...c,
+        theName: `${c.theName} · ${suffix}`,
+        dose,
+        grandWater: Math.round((water / dose) * 100) / 100,
+        grinderSize,
+        pourList: pours,
+      },
+    }, { source: 'ai' });
+
+    return { recipe: adjusted, reason };
+  }
+
+  // 자연어 한국어 예약 문장 파서: 예) "내일 오전 7시 30분 VIA HOT 매일 내려줘"
+  function parseNaturalSchedule(text, recipes = []) {
+    const raw = String(text || '').trim();
+    if (!raw) return null;
+
+    const repeat = /(매일|평일|매번|반복)/.test(raw) ? 'daily' : 'once';
+    let hour = null;
+    let minute = 0;
+
+    const hhmm = /\b([01]?\d|2[0-3]):([0-5]\d)\b/.exec(raw);
+    if (hhmm) {
+      hour = Number(hhmm[1]);
+      minute = Number(hhmm[2]);
+    } else {
+      const kor = /(오전|아침|새벽|오후|저녁|밤)?\s*(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분|\s*(반))?/.exec(raw);
+      if (kor) {
+        const meridiem = kor[1] || '';
+        hour = Number(kor[2]);
+        minute = kor[4] ? 30 : Number(kor[3] || 0);
+        if ((meridiem === '오후' || meridiem === '저녁' || meridiem === '밤') && hour < 12) hour += 12;
+        if ((meridiem === '오전' || meridiem === '아침' || meridiem === '새벽') && hour === 12) hour = 0;
+      }
+    }
+    if (hour === null || hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+
+    const time = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+    const norm = raw.toLowerCase().replace(/\s+/g, '');
+
+    let matched = null;
+    let bestScore = 0;
+    for (const r of recipes) {
+      let score = 0;
+      const tokens = [
+        r.slug,
+        r.title,
+        r.tag,
+        r.config && r.config.theName,
+        r.ice ? '아이스 ice' : '핫 hot',
+      ].filter(Boolean).join(' ').toLowerCase();
+      for (const tok of tokens.split(/[\s·,()/-]+/).filter(t => t.length >= 2)) {
+        if (norm.includes(tok)) score += tok.length;
+      }
+      if (score > bestScore) { bestScore = score; matched = r; }
+    }
+
+    return {
+      time,
+      repeat,
+      recipe: matched || recipes[0] || null,
+      matchedExplicitly: Boolean(matched),
+    };
+  }
+
+  root.BrewAI = {
+    CLAUDE_ARTIFACT,
+    TASTES,
+    buildBeanPrompt,
+    buildConsultPrompt,
+    parseRecipeInput,
+    dialInRecipe,
+    parseNaturalSchedule,
+  };
+})(globalThis);

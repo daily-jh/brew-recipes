@@ -31,6 +31,7 @@ class BuildIntegrityTest(unittest.TestCase):
             "index.html",
             "app.js",
             "ble.js",
+            "ai.js",
             "logic.js",
             "account.js",
             "beans.js",

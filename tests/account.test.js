@@ -64,3 +64,13 @@ test('목록을 끝까지 읽지 못하면 새로 만들지 않는다', async ()
   const s = server(); for (let i = 0; i < 100; i++) s.add({ theName: String(i) });
   assert.equal((await go(s, '4446')).status, 'unreadable'); assert.equal(s.creates, 0);
 });
+test('로그인 세션은 비밀번호 없이 토큰만 저장·복원하고 로그아웃 시 지운다', () => {
+  const map = new Map();
+  const mem = { getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: k => map.delete(k) };
+  A.saveSession({ memberId: 42, token: 'tok-xyz', email: 'jh@example.com', password: 'secret' }, true, mem);
+  const raw = map.get('brew-xbloom-session');
+  assert.ok(raw && !raw.includes('secret'));
+  assert.deepEqual(A.loadSession(mem), { memberId: 42, token: 'tok-xyz', email: 'jh@example.com' });
+  A.clearSession(mem);
+  assert.equal(A.loadSession(mem), null);
+});
