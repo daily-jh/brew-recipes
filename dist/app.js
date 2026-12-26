@@ -228,7 +228,7 @@
     if (r && last !== r.slug) { last = r.slug; write(LAST, last); }
     view.innerHTML = linking ? account(first) : r ? detail(r) : name === 'connect' ? connect() : name === 'beans' ? beans() : list();
     if (linking) BrewAccount.mount(document.getElementById('account'), { recipes, first: first && first.slug, save });
-    if (r) brewSchedule(document.getElementById('schedule'), { title: r.title, config: r.config, ice: r.ice || 0 });
+    if (r) brewSchedule(document.getElementById('schedule'), { slug: r.slug, fingerprint: r.fingerprint, title: r.title, config: r.config, ice: r.ice || 0 });
     if (plan) document.getElementById('plan').open = true;
     document.getElementById('bean-shops').hidden = name !== 'beans';
     const tab = linking || name === 'connect' ? 'connect' : name === 'beans' ? 'beans' : 'recipes';

@@ -106,6 +106,23 @@ def main():
     data = json.dumps({"colab": COLAB_URL, "zip": ZIP_NAME, "recipes": recipes}, ensure_ascii=False).replace("<", "\\u003c")
     page = (ROOT / "src/index.html").read_text(encoding="utf-8").replace("__DATA__", data)
     (DIST / "index.html").write_text(page, encoding="utf-8")
+    profiles = []
+    for r in recipes:
+        c = r["config"]
+        profiles.append({
+            "slug": r["slug"], "fingerprint": r["fingerprint"], "ice": r.get("ice", 0), "recipe": {
+                "name": r["title"], "dose": c["dose"], "grind_size": c["grinderSize"],
+                "grind_enabled": True, "grind_rpm": c["rpm"],
+                "steps": [{
+                    "water": p["volume"], "temp": p["temperature"], "flow": p["flowRate"],
+                    "wait": p["pausing"], "pattern": {1: "center", 2: "circle", 3: "spiral"}[p["pattern"]],
+                    "agitation_before": p["isEnableVibrationBefore"] == 1,
+                    "agitation_after": p["isEnableVibrationAfter"] == 1,
+                } for p in c["pourList"]]
+            }
+        })
+    template = (ROOT / "src/brew-clock.html").read_text(encoding="utf-8")
+    (DIST / "brew-clock.html").write_text(template.replace("__PROFILES__", json.dumps(profiles, ensure_ascii=False).replace("<", "\\u003c")), encoding="utf-8")
     for name in ("logic.js", "app.js", "beans.js", "schedule-link.js", "account.js"):
         shutil.copy(ROOT / "src" / name, DIST / name)
 

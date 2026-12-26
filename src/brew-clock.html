@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>예약 추출 · 브루 레시피</title>
+<style>
+:root{color-scheme:light dark;--bg:#faf5e8;--ink:#202c32;--water:#185c73;--line:#b9c4bd}
+@media(prefers-color-scheme:dark){:root{--bg:#172025;--ink:#eef2e6;--water:#92d3e9;--line:#53656a}}
+*{box-sizing:border-box}body{max-width:42rem;margin:auto;padding:20px;color:var(--ink);background:var(--bg);font:17px/1.5 system-ui,sans-serif;word-break:keep-all}
+header{display:flex;align-items:center;justify-content:space-between}a{color:var(--water)}h1{font-size:1.4rem}h2{font-size:1.05rem}section,form{border-top:1px solid var(--line);padding:14px 0}
+#clock{display:block;font-size:clamp(44px,12vw,86px);font-variant-numeric:tabular-nums;line-height:1.1;color:var(--water)}
+label{display:block;margin:14px 0}select,input,button{font:inherit}select,input[type=time],button{min-height:46px;padding:6px 12px}button{border:1px solid var(--water);border-radius:8px;color:var(--water);background:transparent;cursor:pointer}button:disabled{opacity:.55}#arm{background:var(--water);color:var(--bg)}:focus-visible{outline:3px solid var(--water);outline-offset:3px}#message{font-weight:600}
+</style></head><body><header><h1>예약 추출</h1><a href="/">bleUI 대시보드 ↗</a></header>
+<section aria-label="다음 추출"><h2 id="heading">예약 확인 중</h2><strong id="clock">—</strong><p id="detail"></p><button id="cancel" hidden>예약 취소</button></section>
+<form id="plan"><label>레시피 <select id="recipe"></select></label><p id="facts"></p>
+<label>추출 시각 <input id="time" type="time" required value="07:30"></label><p id="when"></p>
+<label><input id="ready" type="checkbox" required> 물과 원두를 채우고 필터·드리퍼·컵을 놓았습니다.</label><button id="arm" disabled>한 번 예약</button></form>
+<p role="status" id="message"></p><button type="button" id="reload">예약 다시 확인</button>
+<p>예약 시각까지 머신 전원과 PC의 bleUI를 켜 두세요. PC 절전 모드에서는 예약이 실행되지 않습니다.</p>
+<script type="application/json" id="profiles">__PROFILES__</script>
+<script>
+const el = id => document.getElementById(id);
+const profiles = JSON.parse(el('profiles').textContent);
+for (const p of profiles) el('recipe').add(new Option(p.recipe.name,p.slug));
+const choice = () => profiles.find(p => p.slug === el('recipe').value);
+const [slug, version] = location.hash.slice(1).split('/');
+const requested = profiles.find(p => p.slug === slug);
+const outdated = slug && (!requested || (version && version !== requested.fingerprint));
+if (requested) el('recipe').value = slug;
+const fmt = new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',hour:'2-digit',minute:'2-digit'});
+function target(){
+  const now = new Date(), date = new Date(now);
+  const [hour,min] = el('time').value.split(':').map(Number);
+  date.setHours(hour,min,0,0);
+  if(date <= now) date.setDate(date.getDate()+1);
+  return date;
+}
+function preview(){
+  const p = choice(), r = p.recipe;
+  el('facts').textContent = '원두 '+r.dose+'g · 물 '+r.steps.reduce((n,s)=>n+s.water,0)+'ml · 분쇄도 '+r.grind_size+(p.ice?' · 컵에 얼음 '+p.ice+'g':'');
+  el('when').textContent = el('time').value ? fmt.format(target())+'에 한 번 추출합니다.' : '';
+}
+el('time').oninput = preview;
+el('recipe').onchange = () => { el('ready').checked=false; preview(); };
+let current, busy=false;
+async function api(path,method='GET',body){
+  const opts={method,cache:'no-store',signal:AbortSignal.timeout(10000)};
+  if(body){opts.headers={'Content-Type':'application/json'};opts.body=JSON.stringify(body);}
+  const res=await fetch('/api/schedule'+path,opts);
+  if(!res.ok) throw Error('bleUI 응답을 확인하세요.');
+  return res.json();
+}
+async function read(){
+  const data=await api('');
+  if(!Array.isArray(data.schedules)) throw Error('예약 정보를 읽지 못했습니다.');
+  return data.schedules[0] || null;
+}
+function draw(item){
+  current=item;
+  const active=Boolean(item?.enabled);
+  el('plan').hidden=active || Boolean(outdated); el('cancel').hidden=!active;
+  el('heading').textContent=active?'다음 추출':'다음 예약 없음';
+  el('clock').textContent=active?item.time:'—';
+  el('detail').textContent=active?fmt.format(new Date(item.next_timestamp))+' · '+item.recipe.name:(outdated?'새 예약 화면 파일을 PC의 static에 다시 넣어 주세요.':'');
+  el('arm').disabled=false;
+}
+async function task(fn){
+  if(busy)return;
+  busy=true;el('plan').inert=true;el('message').textContent='';
+  try{await fn();}catch(error){
+    current=undefined;el('arm').disabled=true;el('cancel').hidden=true;el('heading').textContent='예약 확인 필요';el('clock').textContent='—';el('detail').textContent='';
+    el('message').textContent=(error.message||'연결 오류')+' · PC 연결 후 예약 다시 확인을 눌러 주세요.';
+  }finally{busy=false;el('plan').inert=false;}
+}
+const refresh=()=>task(async()=>draw(await read()));
+el('reload').onclick=refresh;
+el('plan').onsubmit=e=>{e.preventDefault();task(async()=>{
+  const date=target(), r=choice().recipe, time=el('time').value;
+  const previous=await read();
+  if(previous?.enabled){draw(previous);el('message').textContent='먼저 등록된 예약이 있습니다.';return;}
+  const supply=await api('/check-supply','POST');
+  if(!supply.success){el('message').textContent=supply.message||'머신 연결과 물을 확인하세요.';return;}
+  if(date.getTime()-Date.now()<35000){el('message').textContent='머신이 준비할 수 있도록 1분 뒤의 시각을 선택하세요.';return;}
+  const id='brew_'+Date.now();
+  const result=await api('','POST',{id,enabled:true,repeat:'once',time,next_timestamp:date.getTime(),recipe:r,created_at:new Date().toISOString(),alarm_sound:false});
+  const saved=await read();draw(saved);
+  el('message').textContent=result.success&&saved?.id===id&&saved.enabled?'PC에 예약을 저장했습니다.':'예약 결과를 다시 확인하세요.';
+  el('ready').checked=false;
+});};
+el('cancel').onclick=()=>task(async()=>{
+  const latest=await read();
+  if(!latest?.enabled||latest.id!==current?.id){draw(latest);return;}
+  const result=await api('','DELETE');draw(await read());
+  el('message').textContent=result.success&&!current?.enabled?'예약을 취소했습니다.':'예약 결과를 다시 확인하세요.';
+});
+preview();refresh();
+setInterval(()=>{if(!document.hidden)refresh();},30000);
+</script></body></html>
