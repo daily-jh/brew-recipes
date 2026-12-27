@@ -376,7 +376,12 @@ h1:focus-visible{outline:0}
 
 /* 실시간 추출 · 서버 그림 · 챙길 것 · 최근 기록 */
 .live-field{--field:color-mix(in srgb,var(--tone) 9%,var(--bg));background:var(--field);min-height:calc(100dvh - var(--tabs) - env(safe-area-inset-bottom,0px))}
-.bean-line{font-size:13.5px;font-weight:650;color:var(--green);text-underline-offset:3px;min-height:36px;display:inline-flex;align-items:center}
+/* 쓰는 원두, 노트, 분쇄도를 모은 칸 */
+.bean-bar{display:grid;gap:8px;padding:12px 14px;border-radius:var(--radius-md);background:var(--green-soft);color:var(--ink)}
+.bean-bar select{margin:0;font-weight:700}.bean-bar>strong{font-size:15px}
+.badge.grade{background:var(--green);color:var(--on)}.bean-name,.bag h3 a,.rebuy strong a{color:inherit;text-underline-offset:3px}
+.bean-notes{color:inherit;text-decoration:none;padding:4px 0}
+.bean-grind{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-height:44px;color:inherit;text-decoration:none}.bean-grind strong{font-size:26px;line-height:1.4}.bean-grind .link{margin-left:auto}
 .tuned{font-size:13.5px}.tuned .link{min-height:32px}
 
 .server{display:block;width:100%;height:auto;overflow:visible}

@@ -102,6 +102,7 @@
       `1. ${closed ? '이 주소는 AI가 열 수 없으니 캡처를 읽어. 캡처가 없으면' : '붙인 캡처가 있으면 먼저 읽어. 주소가 안 열리면'} 이름으로 검색해. 모르는 값은 빈칸으로 두고 짐작하지 마. from은 캡처를 읽었으면 photo, 페이지면 page, 검색이면 search, 다 아니면 none.`,
       '   아무것도 못 읽어도 되묻지 말고, 위에 적힌 배전도와 가공만으로 골라서 끝까지 답해.',
       '   body와 acidity는 화면에 점이나 숫자로 적힌 세기만 2/4처럼 옮기고, 없으면 빈칸.',
+      '   desc는 이 원두가 어떤 커피인지 읽은 내용으로만 쉬운 한국어 두 문장.',
       '2. 내 레시피 중 맞는 게 있으면(분쇄도만 바꿔도 됨) pick.recipe에 콜론 앞 이름, pick.grind에 분쇄도, recipe는 null.',
       '3. 없을 때만 pick.recipe를 비우고 recipe를 새로 만들어.',
       '4. pick.why는 고른 까닭을 쉬운 한국어 두 문장으로.',
@@ -110,7 +111,7 @@
       ...lines,
       '',
       '답은 이 JSON 하나만 코드블록으로:',
-      '{"from":"","bean":{"name":"","shop":"","roast":"라이트|미디엄-라이트|미디엄|미디엄-다크|다크","process":"워시드|내추럴|허니|무산소 발효|디카페인|블렌드","origin":"산지, 품종","notes":"컵 노트를 쉼표로","body":"2/4","acidity":"2/4"},"pick":{"recipe":"","grind":0,"why":""},"recipe":{"title":"","ice":0,"notes":[""],"config":{"theName":"","dose":15,"grinderSize":60,"rpm":80,"pourList":[{"volume":45,"temperature":93,"flowRate":3.5,"pattern":3,"pausing":30}]}}}',
+      '{"from":"","bean":{"name":"","shop":"","roast":"라이트|미디엄-라이트|미디엄|미디엄-다크|다크","process":"워시드|내추럴|허니|무산소 발효|디카페인|블렌드","desc":"","origin":"산지, 품종","notes":"컵 노트를 쉼표로","body":"2/4","acidity":"2/4"},"pick":{"recipe":"","grind":0,"why":""},"recipe":{"title":"","ice":0,"notes":[""],"config":{"theName":"","dose":15,"grinderSize":60,"rpm":80,"pourList":[{"volume":45,"temperature":93,"flowRate":3.5,"pattern":3,"pausing":30}]}}}',
       '한계: 온도 40~95, 유속 3.0~3.5, 분쇄도 1~80, rpm 60~120(10단위), 푸어 2개 이상, 원두 정수 g, pattern 1 중앙 2 원형 3 나선, 마지막 pausing 0',
       root.BrewGrind.PROMPT,
     ].join('\n');
