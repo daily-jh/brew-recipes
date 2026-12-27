@@ -1156,7 +1156,7 @@
     if (e.target.closest('[data-sched-ready]')) { ble.confirmReady(); addLog('schedule', '준비 확인함'); notify('준비를 확인했어요. 예약한 시각에 추출해요'); render(); return; }
     const copyBtn = e.target.closest('[data-copy-text]');
     if (copyBtn) {
-      try { await navigator.clipboard.writeText(copyBtn.dataset.copyText); notify('Bluefy 단축어 주소를 복사했어요'); }
+      try { await navigator.clipboard.writeText(copyBtn.dataset.copyText); notify('복사했어요'); }
       catch { notify('주소를 길게 눌러 직접 복사해 주세요'); }
       return;
     }
