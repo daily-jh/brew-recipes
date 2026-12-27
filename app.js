@@ -131,7 +131,8 @@
 
   function scaleRecipe(r, factor) {
     if (factor === 1) return r;
-    const dose = Math.round(r.config.dose * factor * 10) / 10;
+    // 머신은 원두량을 정수(g)로만 받는다. 화면과 머신 값이 같도록 처음부터 정수로 맞춘다.
+    const dose = Math.max(1, Math.round(r.config.dose * factor));
     const pourList = r.config.pourList.map(p => ({ ...p, volume: Math.max(10, Math.round(p.volume * factor)) }));
     const water = pourList.reduce((n, p) => n + p.volume, 0);
     const ice = r.ice ? Math.round(r.ice * factor) : 0;
@@ -428,7 +429,7 @@
       if (!recipe) return;
       sheet.dataset.tone = toneOf(recipe);
       sheet.querySelector('.sheet-body').innerHTML = `<div class="sheet-head"><h2 id="sheet-title"><i class="dot" aria-hidden="true"></i>${esc(recipe.title)}</h2><p class="soft">${esc(recipe.tag)}</p></div>${screens.beanBar(recipe, { pickable: false })}${facts(recipe, false)}${curve(recipe)}
-        <div class="btn-row"><button type="button" class="btn main" data-ble-brew="${slug}">지금 추출</button><a class="btn subtle" href="#schedule?recipe=${slug}">예약</a></div>
+        <div class="btn-row"><button type="button" class="btn main" data-ble-brew="${slug}">바로 추출</button><a class="btn subtle" href="#schedule?recipe=${slug}">예약</a></div>
         ${next(recipe, 'subtle')}${more('#' + slug, '레시피 자세히 보기')}`;
       openSheet();
     } else {
@@ -473,7 +474,7 @@
         <div class="do">
           <div class="block stack">
             ${screens.beanBar(r, { pickLink: true })}
-            <button type="button" class="btn main" data-ble-brew="${baseRecipe.slug}">지금 추출</button>
+            <button type="button" class="btn main" data-ble-brew="${baseRecipe.slug}">바로 추출</button>
             <div class="btn-row">
               <a class="btn subtle" href="#schedule?recipe=${baseRecipe.slug}">예약</a>
               <button type="button" class="btn subtle" data-demo="${baseRecipe.slug}">추출 미리 보기</button>
@@ -834,7 +835,7 @@
               </select>
             </header>
             <div><strong>${esc(r.title)}</strong><p class="small soft">${r.config.dose}g · ${r.water}ml · 분쇄도 ${r.config.grinderSize}</p></div>
-            <button type="button" class="btn main" data-ble-brew="${r.slug}">1탭 추출 시작</button>
+            <button type="button" class="btn main" data-ble-brew="${r.slug}">바로 추출</button>
           </article>`).join('')}
         </div>
       </section>
@@ -860,7 +861,7 @@
 
         <section class="block stack">
           <div class="title"><h2>거치 모드 화면 스킨</h2></div>
-          <p class="small soft">낮에는 스튜디오·포레스트, 취침 중 아이폰 충전 거치 시에는 OLED 스킨과 야간 시계 화면을 권장합니다.</p>
+          <p class="small soft">낮에는 스튜디오·커피·포레스트, 취침 중 아이폰 충전 거치 시에는 OLED 스킨과 야간 시계 화면을 권장합니다.</p>
           ${skinSwitcher()}
           <button type="button" class="btn subtle" data-open-night>야간 OLED 시계 대기 화면 켜기</button>
         </section>
@@ -1001,6 +1002,12 @@
       view.innerHTML = screens.pages[name]();
     } else {
       view.innerHTML = list();
+      // 고른 레시피 단추가 옆으로 밀려 안 보이면 그 줄만 옆으로 옮겨 보이게 한다(화면은 위아래로 움직이지 않는다).
+      const pill = view.querySelector('.rail-pill[aria-pressed="true"]'), rail = pill && pill.parentElement;
+      if (rail && rail.scrollWidth > rail.clientWidth) {
+        const a = pill.getBoundingClientRect(), b = rail.getBoundingClientRect();
+        if (a.left < b.left || a.right > b.right) rail.scrollLeft += (a.left - b.left) - (b.width - a.width) / 2;
+      }
     }
 
     const tab = linking || name === 'connect' ? 'connect'
@@ -1017,7 +1024,7 @@
       : name === 'schedule' ? '예약 추출 · 지훈의 브루 레시피'
       : name === 'kiosk' ? '거치 대시보드 · 지훈의 브루 레시피'
       : name === 'machine' ? '머신 점검과 청소 · 지훈의 브루 레시피'
-      : name === 'live' ? '추출 중 · 지훈의 브루 레시피'
+      : name === 'live' ? `${screens.liveTitle()} · 지훈의 브루 레시피`
       : name === 'duel' ? '맛 대결 · 지훈의 브루 레시피'
       : name === 'flavor' ? '향미 노트 · 지훈의 브루 레시피'
       : name === 'grind' ? '분쇄 가이드 · 지훈의 브루 레시피'
