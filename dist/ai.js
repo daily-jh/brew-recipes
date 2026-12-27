@@ -29,6 +29,7 @@
   }
 
   const LIMITS = [
+    `${root.BrewGrind.PROMPT}.`,
     '머신 한계: 온도 40~95°C(실온은 0), 유속 3.0~3.5ml/s, 분쇄도 1~80, RPM 60~120(10 단위), 푸어 2개 이상, 원두량은 정수 g. 푸어 물량의 합이 총 추출수예요.',
     '규칙: pattern은 1(중앙), 2(원형), 3(나선), 진동은 1(켬)/2(끔), 마지막 푸어의 pausing은 0으로 맞추세요.',
   ];
@@ -110,6 +111,7 @@
       '답은 이 JSON 하나만 코드블록으로:',
       '{"from":"","bean":{"name":"","shop":"","roast":"라이트|미디엄-라이트|미디엄|미디엄-다크|다크","process":"워시드|내추럴|허니|무산소 발효|디카페인|블렌드","origin":"산지, 품종","notes":"컵 노트"},"pick":{"recipe":"","grind":0,"why":""},"recipe":{"title":"","ice":0,"notes":[""],"config":{"theName":"","dose":15,"grinderSize":60,"rpm":80,"pourList":[{"volume":45,"temperature":93,"flowRate":3.5,"pattern":3,"pausing":30}]}}}',
       '한계: 온도 40~95, 유속 3.0~3.5, 분쇄도 1~80, rpm 60~120(10단위), 푸어 2개 이상, 원두 정수 g, pattern 1 중앙 2 원형 3 나선, 마지막 pausing 0',
+      root.BrewGrind.PROMPT,
     ].join('\n');
   }
 

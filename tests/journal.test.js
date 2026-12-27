@@ -174,6 +174,17 @@ test('보관 파일은 가져온 레시피와 원두 정보까지 그대로 되�
   assert.equal(out.links['5876'].verified, true); assert.equal(out.brewed['5876'], 'q'); assert.equal(out.settings.ship, 2);
 });
 
+test('분쇄 가이드가 따로 적던 분쇄도는 기본 버전이 된다', () => {
+  const r = custom(), base = J.baseOf(r), g = base.grind - 3, cores = [{ slug: 'x' }];
+  const out = J.takeGrinds({}, { [r.slug]: g, 없음: 50, x: 40 }, [r, ...cores], iso(0));
+  assert.deepEqual(Object.keys(out), [r.slug]);
+  assert.equal(out[r.slug].def, 2); assert.equal(out[r.slug].list[0].grind, g); assert.equal(out[r.slug].list[0].ratio, base.ratio);
+  assert.deepEqual(J.takeGrinds(out, { [r.slug]: g }, [r], iso(0)), out, '다시 옮겨도 겹치지 않는다');
+  assert.equal(J.takeGrinds(out, { [r.slug]: g - 1 }, [r], iso(0))[r.slug].def, 2, '이미 정한 기본은 그대로');
+  for (const bad of [0, 81, 5.5, '57', null, base.grind]) assert.deepEqual(J.takeGrinds({}, { [r.slug]: bad }, [r], iso(0)), {});
+  assert.equal(J.mergeExtras(none, JSON.stringify({ recipes: [r], grinds: { [r.slug]: g } }), []).versions[r.slug].def, 2, '예전 보관 파일');
+});
+
 test('되돌려도 이미 있는 레시피와 링크는 바꾸지 않는다', () => {
   const mine = custom({ title: '내 것' }), links = { 5876: { url: 'https://share-h5.xbloom.com/?id=mine' } };
   const raw = JSON.stringify({ recipes: [custom(), custom({ slug: '5876' })], links: { 5876: { url: 'https://share-h5.xbloom.com/?id=other' } } });
