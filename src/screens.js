@@ -1,7 +1,7 @@
 // 실시간 추출(#live), 추출 기록(#journal), 원두(#beans) 화면과 그 저장값.
 // app.js 가 BrewScreens.create(ctx)로 만들고, 화면을 그릴 때와 눌렀을 때 불러 준다.
 (function (root) {
-  const J = root.BrewJournal, L = root.BrewLive, AI = root.BrewAI, S = root.BrewShots, G = root.BrewGrind, C = root.BrewCommunity;
+  const J = root.BrewJournal, L = root.BrewLive, AI = root.BrewAI, S = root.BrewShots, G = root.BrewGrind, F = root.BrewFlavor, C = root.BrewCommunity;
   const BEANS = 'brew-beans', BREWS = 'brew-journal', PREFS = 'brew-bean-prefs', PENDING = 'brew-pending-buy', DRAFT = 'brew-live', DUELS = 'brew-duels', DUEL = 'brew-duel', READING = 'brew-reading', GRINDS = 'brew-grinds', BACKUP = 'brew-backup', VERSIONS = 'brew-versions';
   const SAVER = '브루 보관'; // 아이폰 단축어 이름. 화면의 안내와 같아야 한다
   const naver = q => `https://search.naver.com/search.naver?query=${encodeURIComponent(q)}`;
@@ -218,10 +218,11 @@
         <div class="live-side">
           ${live.demo ? '<p class="demo-note">12배속 연습 재생이에요. 머신은 움직이지 않고 기록도 남지 않아요.</p>' : ''}
           <div ${done ? '' : 'aria-live="polite"'}><h1 tabindex="-1" id="live-head">${esc(head)}</h1></div><p class="soft" id="live-sub">${esc(sub)}</p>
-          ${brew ? `${tasteRow(brew)}${advice(brew)}${diagnosis(brew)}` : ''}
+          ${brew ? `${tasteRow(brew)}${feltRow(brew)}${advice(brew)}${diagnosis(brew)}` : ''}
           <div class="versus-box">${L.chart(r.config.pourList, v.trace)}</div>
           <p class="versus-key"><span class="k-plan">계획</span><span class="k-water">부은 물 <b id="live-water">${Math.round(v.water || 0)} / ${v.target}ml</b></span><span class="k-cup">컵</span><span class="k-time" id="live-time">${clock(v.elapsed)}</span></p>
           <ol class="steps">${r.config.pourList.map((p, i) => `<li data-step="${i}" class="${done ? 'past' : ''}"><b>${p.volume}ml</b><span>${p.temperature}°C${p.pausing ? `, ${p.pausing}초 쉬기` : ''}</span></li>`).join('')}</ol>
+          ${live.bean && !done ? huntCard(beanOf(live.bean.id)) : ''}
           <div class="btn-row">${done
             ? `<a class="btn subtle" href="#">레시피로 돌아가기</a>${live.demo ? '' : '<a class="btn subtle" href="#journal">기록 보기</a>'}`
             : live.demo ? '<button type="button" class="btn subtle" data-demo-stop>연습 그만 보기</button>'
@@ -310,7 +311,7 @@
           <span class="brew-side"><b class="t${b.taste === null ? '' : b.taste < 0 ? ' sour' : b.taste > 0 ? ' bitter' : ' good'}">${verdict(b)}</b><small>${hidden(b) ? '' : `분쇄도 ${b.grind}`}</small></span></button>
         ${open ? `<div class="brew-body stack">${r && b.trace && !hidden(b) ? `<div class="versus-box">${L.chart(r.config.pourList, b.trace)}</div><p class="versus-key"><span class="k-plan">계획</span><span class="k-water">부은 물</span><span class="k-cup">컵</span></p>` : ''}
           ${hidden(b) ? '' : `<p class="small soft">원두 ${b.dose}g, 물 ${b.water}ml${b.cup ? `, 컵 ${b.cup}g` : ''}, ${clock(b.seconds)}</p>`}
-          ${hidden(b) ? '<p class="small soft">맛 대결이 끝나면 이름과 맛 평가가 열려요.</p>' : `${tasteRow(b)}${advice(b)}${diagnosis(b)}`}
+          ${hidden(b) ? '<p class="small soft">맛 대결이 끝나면 이름과 맛 평가가 열려요.</p>' : `${tasteRow(b)}${feltRow(b)}${advice(b)}${diagnosis(b)}`}
           <div class="btn-row"><button type="button" class="chip" data-again="${b.id}" aria-pressed="${b.again}">${b.again ? '또 마실 원두로 골랐어요' : '이 원두 또 마실래요'}</button>
           <button type="button" class="link small" data-del-brew="${b.id}">기록 지우기</button></div></div>` : ''}</li>`;
     }
@@ -329,6 +330,56 @@
       });
       return rows.length ? `<section class="block"><h2>분쇄도 맛 지도</h2><p class="small soft">왼쪽이 가늘고 오른쪽이 굵어요. 숫자는 다음에 내릴 분쇄도예요.</p><ul class="grind-map">${rows.join('')}</ul>
         <p class="versus-key"><span class="k-good">딱 좋았어요</span><span class="k-sour">시었어요</span><span class="k-bitter">썼어요</span></p></section>` : '';
+    }
+
+    // ---- 향미 ----
+    let tasting = ''; // 향미 화면에서 보고 있는 원두
+    const notesOf = b => F.parse(b && b.about ? b.about.notes : '');
+    const dot = f => `<i class="note-dot" style="background:${f ? f.color : 'var(--line-strong)'}" aria-hidden="true"></i>`;
+    function levels(b) {
+      const rows = [['바디', b.about && b.about.body], ['산미', b.about && b.about.acidity]].map(([n, v]) => [n, F.level(v)]).filter(x => x[1]);
+      return rows.length ? `<ul class="levels">${rows.map(([name, v]) => `<li><span>${name}</span><span class="pips" role="img" aria-label="${v.of}칸 중 ${v.n}칸">${Array.from({ length: v.of }, (_, i) => `<i class="${i < v.n ? 'on' : ''}"></i>`).join('')}</span></li>`).join('')}</ul>` : '';
+    }
+    function flavorCard(b) {
+      const notes = notesOf(b), origin = b.about && b.about.origin;
+      if (!notes.length && !levels(b) && !origin) return '';
+      return `<div class="stack">${origin ? `<p class="small soft">${esc(origin)}</p>` : ''}${levels(b)}
+        ${notes.length ? `<ul class="notes">${notes.map(n => `<li>${dot(n.family)}${esc(n.word)}</li>`).join('')}</ul>` : ''}<a class="link small" href="#flavor?bean=${b.id}">향미 노트 보며 마시기</a></div>`;
+    }
+    // 내리는 동안 이번 잔에서 무엇을 찾을지 미리 알려 준다
+    function huntCard(b) {
+      const notes = notesOf(b).filter(n => n.family);
+      return notes.length ? `<section class="block stack"><h2>이번 잔에서 찾아볼 맛</h2><ul class="note-list">${notes.slice(0, 4).map(n => `<li>${dot(n.family)}<div><strong>${esc(n.word)}</strong><p class="small">${n.family.hint}</p></div></li>`).join('')}</ul></section>` : '';
+    }
+    const feltChip = (brew, word, f) => `<button type="button" class="chip" data-felt="${esc(word)}" data-brew="${brew.id}" aria-pressed="${(brew.felt || []).includes(word)}">${dot(f)}${esc(word)}</button>`;
+    function feltRow(brew) {
+      if (hidden(brew)) return '';
+      const notes = notesOf(beanOf(brew.beanId)), known = new Set(notes.map(n => n.word)), used = new Set(notes.map(n => n.family)), felt = brew.felt || [];
+      const extra = felt.filter(w => !known.has(w)), rest = F.FAMILIES.filter(f => !used.has(f) && !extra.includes(f.name));
+      return `<div class="stack felt"><p class="pick-label">${notes.length ? '느껴진 맛을 눌러 주세요' : '어떤 맛이 났나요?'}</p>
+        ${notes.length || extra.length ? `<div class="note-chips">${notes.map(n => feltChip(brew, n.word, n.family)).join('')}${extra.map(w => feltChip(brew, w, F.family(w))).join('')}</div>` : ''}
+        <details data-more="${brew.id}" ${moreFelt === brew.id ? 'open' : ''}><summary>${notes.length ? '노트에 없는 맛도 느꼈어요' : '맛 고르기'}</summary><div class="note-chips">${rest.map(f => feltChip(brew, f.name, f)).join('')}</div></details></div>`;
+    }
+    let moreFelt = '';
+    function flavorPage() {
+      const b = beanOf(tasting) || activeBean() || beans[0];
+      const head = `<header class="band plain"><div class="in"><a class="back" href="#beans">원두</a><h1 tabindex="-1">${b ? `${esc(b.name)}의 향미` : '향미 노트'}</h1></div></header>`;
+      if (!b) return `${head}<div class="in page"><p>원두를 등록하면 노트마다 어떻게 느껴지는지 알려 드려요.</p><div class="btn-row"><a class="btn main" href="#beans">원두 등록하기</a></div></div>`;
+      const notes = notesOf(b), got = F.felt(brews, b.id), last = brews.find(x => x.beanId === b.id && !hidden(x)), mine = F.mine(brews.filter(x => !hidden(x))).slice(0, 6);
+      const count = w => got.cups ? `<p class="small ${got.count[w] ? '' : 'soft'}">${got.count[w] ? `맛을 남긴 ${got.cups}잔 중 ${got.count[w]}잔에서 느꼈어요` : '아직 찾지 못했어요'}</p>` : '';
+      const group = Object.entries(F.WHEN).map(([k, w]) => ({ ...w, rows: notes.filter(n => n.family && n.family.when === k) })), other = notes.filter(n => !n.family);
+      return `${head}<div class="in hub-grid"><div class="hub-2col"><div class="stack">
+        <section class="block stack">${beans.length > 1 ? `<div><label for="flavor-bean">원두</label><select id="flavor-bean">${beans.map(x => `<option value="${x.id}" ${x === b ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
+          <p class="small soft">${[b.shop, b.about && b.about.origin, b.roast, b.process].filter(Boolean).map(esc).join(', ')}</p>${levels(b)}
+          ${notes.length ? `<ul class="notes">${notes.map(n => `<li>${dot(n.family)}${esc(n.word)}</li>`).join('')}</ul>${b.about.from === 'search' ? '<p class="small warn">검색으로 찾은 노트라 실제와 다를 수 있어요.</p>' : ''}`
+            : `<p>아직 컵 노트가 없어요. 상품 화면을 읽거나 직접 적어 주세요.</p><div class="btn-row"><a class="btn main" href="#beans?read=${b.id}">상품 화면 읽기</a></div>`}
+          <button type="button" class="link small" data-flavor-edit="${b.id}">노트 고치기</button></section>
+        ${notes.length ? `<section class="block stack"><h2>식는 동안 차례로 찾아보기</h2>
+          ${group.map(g => `<div class="stage"><h3>${g.name}</h3><p class="small soft">${g.note}</p>${g.rows.length ? `<ul class="note-list">${g.rows.map(n => `<li>${dot(n.family)}<div><strong>${esc(n.word)}</strong><p>${n.family.hint}</p><p class="small soft">${n.family.try}</p>${count(n.word)}</div></li>`).join('')}</ul>` : ''}</div>`).join('')}
+          ${other.length ? `<p class="small soft">${other.map(n => esc(n.word)).join(', ')}: 설명을 준비하지 못한 노트예요. 비슷한 음식의 향을 떠올리며 찾아보세요.</p>` : ''}</section>` : ''}</div>
+        <div class="stack">${last ? `<section class="block stack"><h2>${esc(when(last.at))}에 내린 잔</h2>${feltRow(last)}</section>` : '<section class="block"><h2>느낀 맛 표시하기</h2><p class="small soft">이 원두로 한 잔 내리면 느낀 맛을 여기에 남길 수 있어요.</p></section>'}
+        ${mine.length ? `<section class="block stack"><h2>내가 자주 느낀 맛</h2><ul class="grind-same">${mine.map(m => `<li><span>${dot(m.family)} ${m.family.name}</span><strong>${m.n}잔</strong></li>`).join('')}</ul></section>` : ''}
+        <section class="block"><details><summary>맛 갈래 모두 보기</summary><ul class="note-list">${F.FAMILIES.map(f => `<li>${dot(f)}<div><strong>${f.name}</strong><p class="small">${f.hint}</p><p class="small soft">${f.try}</p></div></li>`).join('')}</ul></details></section></div></div></div>`;
     }
 
     // ---- 분쇄 가이드 ----
@@ -499,7 +550,7 @@
         <div class="stack"><div><h3>${esc(b.name)}</h3><p class="small soft">${[b.shop, b.roast, b.process].filter(Boolean).map(esc).join(', ')}</p></div>
         <p><strong>${Math.round(b.left)}g</strong>, ${cupsLeft(b)}잔 남음${price ? `, 한 잔 ${won(price)}` : ''}</p>
         <p class="small ${f.key === 'late' || f.key === 'faded' ? 'warn' : 'soft'}">${fresh}</p>
-        ${b.about && b.about.notes ? `<p class="small soft">${esc([b.about.origin, b.about.notes].filter(Boolean).join(', '))}</p>` : ''}
+        ${flavorCard(b)}
         ${b.pick && findRecipe(b.pick.slug) ? `<p class="small">고른 레시피: <a class="link" href="#${esc(b.pick.slug)}">${esc(findRecipe(b.pick.slug).title)}</a></p>` : ''}
         ${grinds.length ? `<p class="small">맞춘 분쇄도: ${grinds.join(', ')}</p>` : ''}
         ${form || reading === b.id ? '' : shotStrip(b, 'bag')}
@@ -523,6 +574,9 @@
           <div><label for="${isNew ? 'bf-roasted' : 'bf-left'}">${isNew ? '볶은 날' : '남은 양 (g)'}</label>${isNew ? `<input class="field" id="bf-roasted" type="date" value="${esc(f.roastedOn || '')}">` : `<input class="field" id="bf-left" type="number" inputmode="decimal" step="0.1" min="0" max="5000" value="${f.left}">`}</div></div>
         <div class="form-row-2"><div><label for="bf-roast">배전도</label><select id="bf-roast">${J.ROASTS.map(v => opt(v, f.roast)).join('')}</select></div>
           <div><label for="bf-process">가공</label><select id="bf-process">${J.PROCESSES.map(v => opt(v, f.process)).join('')}</select></div></div>
+        <details id="bf-flavor" ${f.about && f.about.notes || f.flavor ? 'open' : ''}><summary>컵 노트와 세기</summary><div class="form-grid">
+          <div><label for="bf-notes">컵 노트 (쉼표로 나눠 주세요)</label><input class="field" id="bf-notes" maxlength="120" value="${esc(f.about ? f.about.notes : '')}" placeholder="예: 밀크 초콜릿, 말린 과일"></div>
+          <div class="form-row-2">${[['bf-body', '바디', f.about && f.about.body], ['bf-acidity', '산미', f.about && f.about.acidity]].map(([id, name, v]) => `<div><label for="${id}">${name}</label><select id="${id}"><option value="">모름</option>${[...new Set([...(v ? [v] : []), '1/4', '2/4', '3/4', '4/4'])].map(x => `<option value="${x}" ${x === v ? 'selected' : ''}>${x.replace('/', '칸 / ')}칸</option>`).join('')}</select></div>`).join('')}</div></div></details>
         <details ${f.price || f.shop ? 'open' : ''}><summary>산 곳과 가격</summary><div class="form-grid">
           <div><label for="bf-shop">판매처</label><input class="field" id="bf-shop" list="bf-shops" maxlength="40" value="${esc(f.shop || '')}"><datalist id="bf-shops">${root.BrewShops.map(s => `<option value="${esc(s.name)}">`).join('')}</datalist></div>
           <div><label for="bf-price">낸 돈 (배송비 포함, 원)</label><input class="field" id="bf-price" type="number" inputmode="numeric" min="0" max="1000000" value="${f.price || ''}"></div>
@@ -559,7 +613,7 @@
       if (!b || form) return '';
       if (answer) {
         const r = answer.recipe || findRecipe(answer.slug), got = J.parseBag(JSON.stringify(answer.bean), [], Date.now()), about = J.makeAbout({ ...answer.bean, from: answer.from });
-        const facts = [about && about.origin, got.roast, got.process, about && about.notes].filter(Boolean).join(', ');
+        const facts = [about && about.origin, got.roast, got.process, about && about.notes, about && about.body && `바디 ${about.body}`, about && about.acidity && `산미 ${about.acidity}`].filter(Boolean).join(', ');
         const source = { page: '상품 페이지를 읽었어요', photo: '보낸 상품 화면을 읽었어요', search: '상품 화면이 아니라 검색으로 찾은 정보예요', none: '상품 화면을 읽지 못해 직접 적은 배전도와 가공으로만 골랐어요' }[answer.from];
         const read = ['page', 'photo'].includes(answer.from);
         return `<section class="block stack" id="read-box"><h2>${answer.recipe ? '새 레시피를 만들었어요' : `${esc(josa(r.title, '이', '가'))} 잘 맞아요`}</h2>
@@ -724,6 +778,13 @@
         else { useSet(r, v || original(r), '', bean); notify(`${josa(bean.name, '은', '는')} ${versionWay(n)} 내려요`); }
         render(); return true;
       }
+      if ((b = hit('[data-felt]'))) {
+        const w = b.dataset.felt, id = b.dataset.brew, more = b.closest('details');
+        brews = brews.map(x => x.id === id ? { ...x, felt: (x.felt || []).includes(w) ? x.felt.filter(y => y !== w) : [...(x.felt || []), w].slice(0, 12) } : x);
+        if (more && more.dataset.more) moreFelt = more.dataset.more;
+        save(); render(); return true;
+      }
+      if ((b = hit('[data-flavor-edit]'))) { const bean = beanOf(b.dataset.flavorEdit); location.hash = '#beans'; setTimeout(() => { openForm({ ...bean, flavor: true }); document.getElementById('bf-notes').focus(); }, 60); return true; }
       if ((b = hit('[data-set-grind]'))) {
         const brew = brews.find(x => x.id === b.dataset.brew), bean = brew && beanOf(brew.beanId), r = brew && findRecipe(brew.slug), a = r && J.nextStep(brews, brew.beanId, brew.slug, original(r));
         if (bean && a) { const n = useSet(r, a, stepShort(a), bean); notify(`${josa(bean.name, '은', '는')} 다음 잔부터 ${versionWay(n)} 내려요`); render(); } return true;
@@ -798,7 +859,7 @@
       if (hit('[data-read-take]')) {
         const old = beanOf(reading), got = answer.from === 'none' ? {} : J.parseBag(JSON.stringify(answer.bean), [], Date.now());
         if (answer.recipe) ctx.addRecipe(answer.recipe);
-        choose(answer.slug, answer.why, { roast: got.roast || old.roast, process: got.process || old.process, about: J.makeAbout({ ...answer.bean, from: answer.from }) || old.about || null, grinds: answer.grind ? { ...old.grinds, [answer.slug]: answer.grind } : old.grinds });
+        choose(answer.slug, answer.why, { roast: got.roast || old.roast, process: got.process || old.process, about: J.mergeAbout(old.about, J.makeAbout({ ...answer.bean, from: answer.from })), grinds: answer.grind ? { ...old.grinds, [answer.slug]: answer.grind } : old.grinds });
         return true;
       }
       if ((b = hit('[data-buy]'))) { write(PENDING, { shop: b.dataset.buy, name: b.dataset.buyName || '', at: Date.now() }); return true; } // 링크는 그대로 열린다
@@ -827,7 +888,9 @@
       if (e.target.id !== 'bean-form') return false;
       e.preventDefault();
       const val = id => { const n = document.getElementById(id); return n ? n.value : undefined; }, old = beanOf(form.id);
-      const next = J.makeBean({ ...(old || {}), grinds: form.grinds, ratios: form.ratios, name: val('bf-name'), grams: val('bf-grams'), left: old ? val('bf-left') : undefined, roastedOn: val('bf-roasted'), roast: val('bf-roast'), process: val('bf-process'), shop: val('bf-shop'), price: val('bf-price'), url: val('bf-url') }, newId(), nowIso());
+      const was = (old || form).about || null, typed = { notes: val('bf-notes'), body: val('bf-body'), acidity: val('bf-acidity') };
+      const same = Object.entries(typed).every(([k, v]) => v.trim() === ((was && was[k]) || ''));
+      const next = J.makeBean({ ...(old || {}), about: same ? was : { ...(was || {}), ...typed, from: 'user' }, grinds: form.grinds, ratios: form.ratios, name: val('bf-name'), grams: val('bf-grams'), left: old ? val('bf-left') : undefined, roastedOn: val('bf-roasted'), roast: val('bf-roast'), process: val('bf-process'), shop: val('bf-shop'), price: val('bf-price'), url: val('bf-url') }, newId(), nowIso());
       beans = old ? beans.map(b => b === old ? next : b) : [next, ...beans];
       save();
       // 아직 마시던 봉투가 있으면 새 봉투로 멋대로 바꾸지 않는다.
@@ -846,6 +909,7 @@
     }
     function change(e) {
       if (e.target.id === 'dial-slug') { dial = { slug: e.target.value, click: 0 }; render(); return true; }
+      if (e.target.id === 'flavor-bean') { tasting = e.target.value; render(); return true; }
       if (e.target.id === 'other-key') { other = { key: e.target.value, value: '' }; render(); return true; }
       if (e.target.dataset.shotAdd) { addShots(e.target); return true; }
       if (e.target.id === 'journal-file') { const f = e.target.files[0]; if (f) f.text().then(restore, () => notify('파일을 읽지 못했어요')); return true; }
@@ -854,6 +918,7 @@
 
     const running = () => Boolean(live && !live.demo && live.tracker.view(Date.now()).status === 'running');
     function enter({ name, params }) {
+      if (name === 'flavor' && beanOf(params.bean)) tasting = params.bean;
       if (name === 'grind' && findRecipe(params.recipe)) dial = { slug: params.recipe, click: 0 };
       if (name === 'journal' && params.open) openBrew = params.open;
       if (name === 'journal' && params.backup) { setBackup({ seen: Date.now() }); setTimeout(() => document.getElementById('backup')?.scrollIntoView({ block: 'start' })); }
@@ -869,7 +934,7 @@
     if (draft && draft.slug) { record(draft, { status: 'lost', seconds: 0, cup: null, trace: null }); write(DRAFT, null); }
 
     return {
-      pages: { live: livePage, journal: journalPage, beans: beansPage, duel: duelPage, monthly: monthPage, grind: grindPage, community: communityPage }, enter, after: () => { if (live && ctx.route().name === 'live') { const v = live.tracker.view(time()); if (v.status === 'running') paint(); else L.fill(document.querySelector('#live .server'), v.peak, live.recipe); } },
+      pages: { live: livePage, journal: journalPage, beans: beansPage, duel: duelPage, monthly: monthPage, grind: grindPage, flavor: flavorPage, community: communityPage }, enter, after: () => { if (live && ctx.route().name === 'live') { const v = live.tracker.view(time()); if (v.status === 'running') paint(); else L.fill(document.querySelector('#live .server'), v.peak, live.recipe); } },
       click, submit, input, change, begin, running, stopped: () => { if (running()) { live.tracker.finish('stopped', Date.now()); end(); } },
       askFiles, askText, tuned, tunedNote, versionBox, tryTaste, beanLine, todos, recent, overhead: () => J.overhead(brews),
     };

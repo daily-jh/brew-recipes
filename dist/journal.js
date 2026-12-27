@@ -1,6 +1,6 @@
 // 추출 기록과 내 원두의 계산. 화면도 저장소도 모르는 순수 함수라 Node 테스트에서 그대로 돈다.
 //   원두 bean  { id, name, shop, url, price, grams, left, roast, process, roastedOn, boughtAt, grinds: { 레시피: 분쇄도 }, about, pick }
-//     about { from: 'page' | 'photo' | 'search', origin, notes }  상품 페이지나 캡처에서 읽은 것    pick { slug, why }  이 원두에 고른 레시피
+//     about { from: 'page' | 'photo' | 'search' | 'user', origin, notes, body, acidity }  상품 페이지나 캡처에서 읽거나 직접 적은 것. 세기는 '2/4'처럼 판매처의 칸 수 그대로    pick { slug, why }  이 원두에 고른 레시피
 //   기록 brew  { id, at, slug, title, tone, beanId, beanName, dose, grind, water, cup, seconds, planned, status, taste, again, trace: [[초, 물, 컵]] }
 (function (root) {
   const DAY = 86400000;
@@ -364,7 +364,14 @@
   const link = v => { try { const u = new URL(String(v)); return u.protocol === 'https:' ? u.href.slice(0, 500) : ''; } catch { return ''; } };
   const isoOr = (v, or) => Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : or;
 
-  const makeAbout = a => a && ['page', 'photo', 'search'].includes(a.from) ? { from: a.from, origin: text(a.origin, 80), notes: text(a.notes, 120) } : null;
+  const makeLevel = v => { const m = /^\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*$/.exec(String(v || '')); return m && Number(m[2]) >= 3 && Number(m[2]) <= 10 && Number(m[1]) <= Number(m[2]) ? `${Number(m[1])}/${Number(m[2])}` : ''; };
+  const makeAbout = a => a && ['page', 'photo', 'search', 'user'].includes(a.from) ? { from: a.from, origin: text(a.origin, 80), notes: text(a.notes, 120), body: makeLevel(a.body), acidity: makeLevel(a.acidity) } : null;
+  // 다시 읽은 답에 빠진 값이 있어도 알던 것은 지우지 않는다.
+  function mergeAbout(old, next) {
+    if (!old || !next) return next || old || null;
+    const keep = Object.fromEntries(['origin', 'notes', 'body', 'acidity'].map(k => [k, next[k] || old[k] || '']));
+    return { ...keep, from: next.from };
+  }
   function makeBean(input, id, at) {
     const grams = num(input.grams, 0, 5000);
     const grinds = {}, ratios = {};
@@ -387,6 +394,7 @@
       beanId: text(b.beanId, 40), beanName: text(b.beanName, 60), dose: num(b.dose, 0, 40), grind: num(b.grind, 0, 80), water: num(b.water, 0, 2000),
       cup: b.cup === null || b.cup === undefined ? null : num(b.cup, 0, 2000), seconds: num(b.seconds, 0, 7200), planned: num(b.planned, 0, 7200),
       status: ['done', 'stopped', 'lost'].includes(b.status) ? b.status : 'lost', taste, strength: STRENGTHS.some(s => s.value === b.strength) ? b.strength : null, again: b.again === true, duel: text(b.duel, 40), trace,
+      felt: Array.isArray(b.felt) ? [...new Set(b.felt.map(w => text(w, 30)).filter(Boolean))].slice(0, 12) : [],
     };
   }
 
@@ -470,6 +478,6 @@
   root.BrewJournal = {
     DAY, ROASTS, PROCESSES, TASTES, STRENGTHS, tasteLabel, restDays, freshness, pace, supply, cupPrice, rank, favorite, nextGrind, nextStep, shiftRatio, withSet, baseOf, addVersion, takeGrinds, mergeVersions,
     overhead, startFor, trim, makeBean, makeBrew, makeDuel, makeRecipe, exportText, merge, mergeExtras, backupDue,
-    fit, makeAbout, bagPrompt, parseBag, measure, diagnose, monthOf, month, recommend, standings,
+    fit, makeAbout, mergeAbout, bagPrompt, parseBag, measure, diagnose, monthOf, month, recommend, standings,
   };
 })(globalThis);
