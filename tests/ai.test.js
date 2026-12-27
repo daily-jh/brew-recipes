@@ -145,3 +145,14 @@ test('AI 앱 링크에 질문을 싣고, 너무 길거나 Gemini면 비워서 �
   assert.deepEqual([askLink('gemini', ask).href, askLink('gemini', ask).filled], ['https://gemini.google.com/app', false]);
   assert.deepEqual([askLink('claude', '가'.repeat(3000)).href, askLink('claude', '가'.repeat(3000)).filled], ['https://claude.ai/new', false]);
 });
+
+test('네이버 상품은 캡처를 읽게 하고, 못 읽어도 끝까지 고르게 한다', () => {
+  const { needsPhoto, buildReadPrompt, askLink, parseBeanAnswer } = globalThis.BrewAI;
+  for (const u of ['https://smartstore.naver.com/x/products/1', 'https://m.smartstore.naver.com/x', 'https://brand.naver.com/x', 'https://naver.me/abc']) assert.ok(needsPhoto(u), u);
+  for (const u of ['https://momos.co.kr/x', 'https://notnaver.com/', '', undefined]) assert.ok(!needsPhoto(u));
+  const bean = { name: 'BLEND AIR', shop: '바이아커피', url: 'https://smartstore.naver.com/x/products/1', roast: '미디엄-라이트', process: '블렌드' }, ask = buildReadPrompt(bean, MINE);
+  assert.ok(ask.includes('캡처를 붙였어') && ask.includes('되묻지 말고') && askLink('chatgpt', ask).href.length < 8000);
+  assert.ok(buildReadPrompt({ ...bean, url: 'https://momos.co.kr/x' }, MINE).includes('페이지를 열어'));
+  assert.ok(buildReadPrompt({ ...bean, url: 'https://momos.co.kr/x' }, MINE, true).includes('캡처를 붙였어'));
+  assert.equal(parseBeanAnswer(answer({ from: 'photo', pick: { recipe: 'via-hot' } }), MINE).from, 'photo');
+});

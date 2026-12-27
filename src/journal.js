@@ -1,6 +1,6 @@
 // 추출 기록과 내 원두의 계산. 화면도 저장소도 모르는 순수 함수라 Node 테스트에서 그대로 돈다.
 //   원두 bean  { id, name, shop, url, price, grams, left, roast, process, roastedOn, boughtAt, grinds: { 레시피: 분쇄도 }, about, pick }
-//     about { from: 'page' | 'search', origin, notes }  상품 페이지에서 읽은 것    pick { slug, why }  이 원두에 고른 레시피
+//     about { from: 'page' | 'photo' | 'search', origin, notes }  상품 페이지나 캡처에서 읽은 것    pick { slug, why }  이 원두에 고른 레시피
 //   기록 brew  { id, at, slug, title, tone, beanId, beanName, dose, grind, water, cup, seconds, planned, status, taste, again, trace: [[초, 물, 컵]] }
 (function (root) {
   const DAY = 86400000;
@@ -352,7 +352,7 @@
   const link = v => { try { const u = new URL(String(v)); return u.protocol === 'https:' ? u.href.slice(0, 500) : ''; } catch { return ''; } };
   const isoOr = (v, or) => Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : or;
 
-  const makeAbout = a => a && ['page', 'search'].includes(a.from) ? { from: a.from, origin: text(a.origin, 80), notes: text(a.notes, 120) } : null;
+  const makeAbout = a => a && ['page', 'photo', 'search'].includes(a.from) ? { from: a.from, origin: text(a.origin, 80), notes: text(a.notes, 120) } : null;
   function makeBean(input, id, at) {
     const grams = num(input.grams, 0, 5000);
     const grinds = {}, ratios = {};
