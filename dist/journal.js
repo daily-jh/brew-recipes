@@ -202,6 +202,18 @@
   const SEND_SECONDS = 10; // 레시피를 보내고 준비를 확인하는 시간
   function startFor(finishTs, planned, extra) { return Math.floor((finishTs - (planned + extra + SEND_SECONDS) * 1000) / 60000) * 60000; }
 
+  // 홈페이지를 여러 탭에서 열어 두면 탭마다 옛 목록을 쥐고 있다. 그대로 저장하면 다른 탭이 남긴 것이 지워진다.
+  // base 는 이 탭이 마지막으로 맞춘 목록, mine 은 이 탭의 지금 목록, disk 는 저장된 목록. 이 탭이 고친 것만 얹는다.
+  function sync(base, mine, disk, key = 'id') {
+    if (!Array.isArray(disk)) return mine; // 저장값이 사라졌으면 이 탭에 남은 것을 지킨다
+    const by = list => new Map(list.filter(x => x && x[key]).map(x => [x[key], x])), was = by(base), here = by(mine), there = by(disk);
+    const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+    const kept = mine.filter(x => there.has(x[key]) || !was.has(x[key]) || !same(x, was.get(x[key])))
+      .map(x => there.has(x[key]) && was.has(x[key]) && same(x, was.get(x[key])) ? there.get(x[key]) : x);
+    const added = [...there.values()].filter(x => !here.has(x[key]) && !was.has(x[key]));
+    return [...added, ...kept];
+  }
+
   function trim(brews) {
     return brews.slice(0, KEEP_BREWS).map((b, i) => i < KEEP_TRACES || !b.trace ? b : { ...b, trace: null });
   }
@@ -521,7 +533,7 @@
 
   root.BrewJournal = {
     DAY, GRADES, ROASTS, PROCESSES, TASTES, STRENGTHS, tasteLabel, restDays, freshness, pace, supply, cupPrice, rank, favorite, nextGrind, nextStep, shiftRatio, withSet, baseOf, addVersion, takeGrinds, mergeVersions,
-    overhead, startFor, trim, makeBean, makeBrew, makeDuel, makeRecipe, xbrwLink, fromXbrw, exportText, readBackup, merge, mergeExtras, backupDue,
+    overhead, startFor, trim, sync, makeBean, makeBrew, makeDuel, makeRecipe, xbrwLink, fromXbrw, exportText, readBackup, merge, mergeExtras, backupDue,
     fit, makeAbout, mergeAbout, bagPrompt, parseBag, measure, diagnose, monthOf, month, recommend, standings,
   };
 })(globalThis);

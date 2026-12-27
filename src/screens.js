@@ -31,7 +31,29 @@
     let backup = { at: 0, seen: 0, asked: 0, ...(read(BACKUP) || {}) };
     const setBackup = next => { backup = { ...backup, ...next }; write(BACKUP, backup); };
 
-    const save = () => { brews = J.trim(brews); write(BEANS, beans); write(BREWS, brews); };
+    // 저장하기 전에 다른 탭이 남긴 것을 먼저 합친다. base 는 마지막으로 맞춘 목록이다.
+    let base = { beans, brews, duels, versions };
+    const rows = v => Object.entries(v || {}).map(([id, value]) => ({ id, value }));
+    function pull() {
+      const byTime = (a, b) => Date.parse(b.at) - Date.parse(a.at), stored = read(VERSIONS), old = JSON.stringify([beans, brews, duels, versions]);
+      beans = J.sync(base.beans, beans, read(BEANS)); brews = J.sync(base.brews, brews, read(BREWS)).sort(byTime); duels = J.sync(base.duels, duels, read(DUELS)).sort(byTime);
+      if (stored) versions = Object.fromEntries(J.sync(rows(base.versions), rows(versions), rows(J.mergeVersions({}, stored, nowIso()))).map(x => [x.id, x.value]));
+      return old !== JSON.stringify([beans, brews, duels, versions]);
+    }
+    // fresh 는 백업으로 통째로 바꿀 때다. 저장된 것을 합치지 않고 지금 목록만 남긴다.
+    function save(fresh = false) {
+      if (fresh !== true) pull();
+      brews = J.trim(brews); base = { beans, brews, duels, versions };
+      write(BEANS, beans); write(BREWS, brews); write(DUELS, duels); write(VERSIONS, versions);
+    }
+    // 다른 탭에서 바뀌었거나 이 탭으로 돌아왔을 때 새 목록을 보여 준다. 적던 글이 있으면 화면은 그대로 둔다.
+    function catchUp() {
+      const changed = pull();
+      base = { beans, brews, duels, versions };
+      if (changed && !form && !(document.activeElement && document.activeElement.matches('input, textarea, select'))) render();
+    }
+    root.addEventListener('storage', e => { if ([BEANS, BREWS, DUELS, VERSIONS].includes(e.key)) catchUp(); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') catchUp(); });
     const setPrefs = next => { prefs = { ...prefs, ...next }; write(PREFS, prefs); };
     const setDuel = next => { duel = next; write(DUEL, duel); };
     const hidden = b => Boolean(duel && b.duel && b.duel === duel.id); // 대결이 끝날 때까지 이름을 가린다
@@ -45,7 +67,7 @@
     // 지금 쓰는 원두에 맞춘 값이 먼저이고, 없으면 기본으로 정한 버전을 쓴다. 원본 레시피는 그대로다.
     const original = J.baseOf;
     const versionsOf = slug => versions[slug] || { def: 1, list: [] };
-    const setVersions = next => { versions = next; write(VERSIONS, versions); };
+    const setVersions = next => { versions = next; save(); };
     // 버전이 생기기 전에 분쇄 가이드가 원두 없이 정해 둔 값은 기본 버전으로 옮긴다.
     if (read(GRINDS)) { setVersions(J.takeGrinds(versions, read(GRINDS), ctx.recipes(), nowIso())); if (read(VERSIONS)) write(GRINDS, null); }
     function usedSet(r, b = activeBean()) {
@@ -594,11 +616,11 @@
       const { raw, info } = incoming;
       if (replace && !saveUndo()) { notify('되돌릴 자리를 만들지 못해 바꾸지 않았어요. 저장 공간을 확인해 주세요'); return; }
       if (replace) {
-        beans = []; brews = []; duels = []; setVersions({}); revealed = null; form = null; dial = null; openBrew = '';
+        beans = []; brews = []; duels = []; versions = {}; revealed = null; form = null; dial = null; openBrew = '';
         setDuel(null); setReading(''); write(PENDING, null); setPrefs({ active: '' });
       }
       const empty = !beans.length && !brews.length, out = J.merge({ beans, brews, duels }, raw, nowIso()), more = ctx.restore(raw, empty, versions, replace);
-      beans = out.beans; brews = out.brews; duels = out.duels; write(DUELS, duels); save(); setVersions(more.versions);
+      beans = out.beans; brews = out.brews; duels = out.duels; versions = more.versions; save(replace);
       const s = more.settings; // 설정은 아직 아무 기록도 없는 브라우저이거나 통째로 바꿀 때만 옮긴다
       if (empty && [1, 2, 3, 4, 5, 7].includes(s.ship)) setPrefs({ ship: s.ship });
       if (empty && beanOf(s.active)) setPrefs({ active: s.active });
@@ -877,7 +899,7 @@
       if (hit('[data-duel-end]')) {
         const v = duel.flip ? [duel.votes[1], duel.votes[0]] : duel.votes;
         const done = J.makeDuel({ ...duel, at: nowIso(), votes: v }, nowIso());
-        duels = [done, ...duels].slice(0, 200); write(DUELS, duels); revealed = { ...done, flip: duel.flip }; setDuel(null); render(); return true;
+        duels = [done, ...duels].slice(0, 200); save(); revealed = { ...done, flip: duel.flip }; setDuel(null); render(); return true;
       }
       if (hit('[data-duel-cancel]')) { setDuel(null); notify('대결을 그만뒀어요. 전적에는 남지 않아요'); render(); return true; }
       if (hit('[data-duel-new]')) { revealed = null; render(); return true; }

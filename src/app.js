@@ -27,7 +27,12 @@
   let links = read(KEY);
   if (!links || typeof links !== 'object') { links = migrate(coreRecipes, read(LEGACY), nowIso()); write(KEY, links); }
   let brewed = read(BREWED) || {};
-  let customRecipes = Array.isArray(read(CUSTOM_KEY)) ? read(CUSTOM_KEY) : [];
+  let customRecipes = Array.isArray(read(CUSTOM_KEY)) ? read(CUSTOM_KEY) : [], customBase = customRecipes;
+  // 다른 탭에서 저장한 레시피를 지우지 않게 합친 뒤 저장한다
+  function saveCustom(fresh = false) {
+    if (!fresh) customRecipes = BrewJournal.sync(customBase, customRecipes, read(CUSTOM_KEY), 'slug');
+    customBase = customRecipes; write(CUSTOM_KEY, customRecipes);
+  }
   const allRecipes = () => [...coreRecipes, ...customRecipes];
   const findRecipe = slug => allRecipes().find(x => x.slug === slug);
   const isCustom = r => Boolean(r && r.source);
@@ -93,13 +98,13 @@
       map.set(item.slug, item);
     }
     customRecipes = [...map.values()];
-    write(CUSTOM_KEY, customRecipes);
+    saveCustom();
     return list.length;
   }
 
   function removeCustomRecipe(slug) {
     customRecipes = customRecipes.filter(r => r.slug !== slug);
-    write(CUSTOM_KEY, customRecipes);
+    saveCustom();
     if (last === slug) { last = coreRecipes[0].slug; write(LAST, last); }
   }
 
@@ -1463,7 +1468,7 @@
     restore(raw, empty, versions, replace) {
       if (replace) { customRecipes = []; links = migrate(coreRecipes, null, nowIso()); brewed = {}; }
       const wasEmpty = empty && !customRecipes.length, out = J.mergeExtras({ recipes: customRecipes, links, brewed, versions }, raw, coreRecipes), s = out.settings;
-      customRecipes = out.recipes; write(CUSTOM_KEY, customRecipes);
+      customRecipes = out.recipes; saveCustom(replace);
       links = out.links; write(KEY, links); brewed = out.brewed; write(BREWED, brewed);
       if (wasEmpty) {
         if (findRecipe(s.last)) { last = s.last; write(LAST, last); }
