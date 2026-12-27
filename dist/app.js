@@ -211,6 +211,7 @@
     { name: '거치 모드', href: '#kiosk', words: '키오스크 대시보드 저울 온수 비상 정지 시계 태블릿', icon: '<rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M8 21h8M12 18v3"/>' },
     { name: '계정 · 공유', href: '#account', words: '로그인 등록 공유 링크 가져오기 xbloom 클라우드', icon: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1-4 4-5.5 7.5-5.5s6.5 1.5 7.5 5.5"/>' },
     { name: '추출 기록', href: '#journal', words: '맛 평가 분쇄도 지도 물줄기 일지', icon: '<path d="M6 3.5h12v17H6zM9 8h6M9 12h6M9 16h3"/>' },
+    { name: '백업', href: '#backup', words: '저장 복원 되돌리기 옮기기 자동 백업 icloud 단축어 파일 다른 기기', icon: '<path d="M12 4v10M8 10.5l4 4 4-4M5 16.5V20h14v-3.5"/>' },
     { name: '분쇄 가이드', href: '#grind', words: '분쇄도 굵기 마이크론 um µm 클릭 단계 코만단테 comandante c40 ek43 오드 ode 그라인더 환산', icon: '<path d="M7 3.5h10l-2 6H9zM9 9.5v4h6v-4M7 20.5h10l-1.5-7h-7z"/>' },
     { name: '향미 노트', href: '#flavor', words: '맛 향 컵 노트 테이스팅 공부 산미 바디 단맛 플레이버 휠', icon: '<path d="M12 20c-4-2.5-7-5.5-7-9.5A4 4 0 0 1 12 8a4 4 0 0 1 7 2.5c0 4-3 7-7 9.5z"/>' },
     { name: '맛 대결', href: '#duel', words: '비교 블라인드 투표 승패 전적', icon: '<path d="M4 7h7v9a3.5 3.5 0 0 1-7 0zM13 7h7v9a3.5 3.5 0 0 1-7 0z"/>' },
@@ -926,7 +927,8 @@
     if (queryPart) {
       for (const [k, v] of new URLSearchParams(queryPart).entries()) params[k] = v;
     }
-    const name = pathPart.split(/[/=]/).filter(Boolean).at(-1) || '';
+    let name = pathPart.split(/[/=]/).filter(Boolean).at(-1) || '';
+    if (name === 'journal' && params.backup) name = 'backup'; // 백업이 기록 화면 안에 있을 때의 주소
     return { name, params };
   }
 
@@ -989,7 +991,7 @@
       view.innerHTML = connect();
     } else if (name === 'beans') {
       view.innerHTML = screens.pages.beans();
-    } else if (['live', 'journal', 'duel', 'monthly', 'grind', 'flavor', 'community'].includes(name)) {
+    } else if (['live', 'journal', 'duel', 'monthly', 'grind', 'flavor', 'community', 'backup'].includes(name)) {
       view.innerHTML = screens.pages[name]();
     } else {
       view.innerHTML = list();
@@ -1014,6 +1016,7 @@
       : name === 'grind' ? '분쇄 가이드 · 지훈의 브루 레시피'
       : name === 'monthly' ? '한 달 결산 · 지훈의 브루 레시피'
       : name === 'journal' ? '추출 기록 · 지훈의 브루 레시피'
+      : name === 'backup' ? '백업 · 지훈의 브루 레시피'
       : name === 'community' ? '커뮤니티 레시피 · 지훈의 브루 레시피'
       : name === 'beans' ? '원두 · 지훈의 브루 레시피'
       : linking ? '내 xBloom 계정 · 지훈의 브루 레시피'

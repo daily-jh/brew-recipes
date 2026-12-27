@@ -123,7 +123,7 @@ def main():
         })
     template = (ROOT / "src/brew-clock.html").read_text(encoding="utf-8")
     (DIST / "brew-clock.html").write_text(template.replace("__PROFILES__", json.dumps(profiles, ensure_ascii=False).replace("<", "\\u003c")), encoding="utf-8")
-    for name in ("style.css", "logic.js", "ble.js", "grind.js", "ai.js", "journal.js", "flavor.js", "shots.js", "live.js", "beans.js", "community.js", "screens.js", "app.js", "schedule-link.js", "account.js"):
+    for name in ("style.css", "logic.js", "ble.js", "grind.js", "ai.js", "journal.js", "flavor.js", "shots.js", "backup.js", "live.js", "beans.js", "community.js", "screens.js", "app.js", "schedule-link.js", "account.js"):
         shutil.copy(ROOT / "src" / name, DIST / name)
     if (ROOT / "src/img").exists():
         shutil.copytree(ROOT / "src/img", DIST / "img")
