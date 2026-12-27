@@ -143,3 +143,21 @@ test('맛 대결 전적을 세고 다른 기기와 합친다', () => {
   const out = J.merge({ beans: [], brews: [], duels: [d('1', [2, 0])] }, J.exportText({ beans: [], brews: [], duels: [d('1', [2, 0]), d('2', [1, 1])] }), iso(0));
   assert.equal(out.duels.length, 2);
 });
+
+test('배전도와 가공에 가까운 레시피를 어림하고, 멀면 없다고 한다', () => {
+  const recipes = require('../dist/recipes.json'), fit = (roast, process, brews = []) => J.fit({ id: 'a', roast, process }, recipes, brews);
+  assert.equal(fit('라이트', '워시드').how, 'near');
+  assert.equal(fit('미디엄', '워시드').slug, 'round-one');
+  assert.equal(fit('다크', '블렌드').how, 'none');
+  assert.ok(!recipes.find(r => r.slug === fit('라이트', '내추럴').slug).ice);
+  assert.deepEqual(fit('다크', '블렌드', [brew({ slug: '4446', taste: 0 })]).slug, '4446');
+});
+
+test('읽은 정보와 고른 레시피는 봉투를 고쳐도 남고, 이상한 값은 버린다', () => {
+  const b = J.makeBean({ name: '우일라', grams: 200, about: { from: 'page', origin: '콜롬비아', notes: '복숭아' }, pick: { slug: '5876', why: '이유' } }, 'x', iso(0));
+  const again = J.makeBean({ ...b, name: '우일라 2' }, 'y', iso(0));
+  assert.deepEqual([again.about, again.pick, again.id], [b.about, b.pick, 'x']);
+  assert.equal(J.makeBean({ name: 'x', about: { from: '몰라' }, pick: {} }, 'x', iso(0)).about, null);
+  const recipes = [{ slug: 'p', config: { dose: 15 } }, { slug: 'q', config: { dose: 15 } }];
+  assert.deepEqual(J.recommend({ recipes, bean: { ...b, pick: { slug: 'q' } }, brews: [], now: NOW }).slug, 'q');
+});

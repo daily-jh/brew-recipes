@@ -28,6 +28,11 @@
     return `ai-${base || 'brew'}-${Math.abs(hash).toString(36).slice(0, 5)}`;
   }
 
+  const LIMITS = [
+    '머신 한계: 온도 40~95°C(실온은 0), 유속 3.0~3.5ml/s, 분쇄도 1~80, RPM 60~120(10 단위), 푸어 2개 이상, 원두량은 정수 g. 푸어 물량의 합이 총 추출수예요.',
+    '규칙: pattern은 1(중앙), 2(원형), 3(나선), 진동은 1(켬)/2(끔), 마지막 푸어의 pausing은 0으로 맞추세요.',
+  ];
+
   function buildBeanPrompt(input = {}) {
     const bean = String(input.bean || '싱글오리진 스페셜티 원두').trim();
     const roast = String(input.roast || '라이트').trim();
@@ -71,9 +76,64 @@
         },
       }, null, 2),
       '```',
-      '머신 한계: 온도 40~95°C(실온은 0), 유속 3.0~3.5ml/s, 분쇄도 1~80, RPM 60~120(10 단위), 푸어 2개 이상, 원두량은 정수 g. 푸어 물량의 합이 총 추출수예요.',
-      '규칙: pattern은 1(중앙), 2(원형), 3(나선), 진동은 1(켬)/2(끔), 마지막 푸어의 pausing은 0으로 맞추세요.',
+      ...LIMITS,
     ].join('\n');
+  }
+
+  // 상품 페이지를 읽고, 있는 레시피에서 고르거나 새로 만들게 한다. 답은 parseBeanAnswer 가 읽는다.
+  function buildReadPrompt(bean, recipes) {
+    const lines = recipes.map(r => {
+      const c = r.config;
+      return `- ${r.slug}: ${r.title}${r.ice ? ` (아이스, 얼음 ${r.ice}g)` : ''}, 원두 ${c.dose}g, 물 ${r.water}ml, 분쇄도 ${c.grinderSize}, RPM ${c.rpm}, 푸어 ${c.pourList.map(p => `${p.volume}ml ${p.temperature}°C ${p.flowRate}ml/s 쉬기 ${p.pausing}초`).join(' / ')}`;
+    });
+    return [
+      '커피 원두의 상품 페이지를 직접 열어 읽고, xBloom Studio(자동 푸어오버 머신)로 내릴 레시피를 골라 주세요.',
+      '',
+      '[원두]',
+      `- 이름: ${bean.name}`,
+      `- 판매처: ${bean.shop || '모름'}`,
+      `- 상품 주소: ${bean.url || '없음'}`,
+      `- 내가 적은 값: ${bean.roast}, ${bean.process} (페이지와 다르면 페이지가 맞아요)`,
+      '',
+      '[할 일]',
+      '1. 상품 주소를 열어 산지, 품종, 가공, 배전도, 컵 노트, 로스터가 권하는 추출법을 읽으세요. 열리지 않으면 판매처와 이름으로 검색하세요.',
+      '2. 읽지 못한 값은 빈 문자열로 두고 짐작하지 마세요. from에는 페이지를 실제로 읽었으면 page, 검색으로 찾았으면 search, 둘 다 못 했으면 none을 쓰세요.',
+      '3. 아래 [내 레시피]에 이 원두와 맞는 것이 있으면 pick.recipe에 그 앞의 이름을 그대로 쓰고 recipe는 null로 두세요. 분쇄도만 바꾸면 맞을 때도 이렇게 하고 pick.grind에 숫자를 쓰세요.',
+      '4. 맞는 것이 없을 때만 pick.recipe를 빈 문자열로 두고 recipe에 새 레시피를 만드세요.',
+      '5. pick.why에는 이 원두의 어떤 점 때문에 골랐는지 쉬운 한국어 두 문장으로 쓰세요.',
+      '',
+      '[내 레시피]',
+      ...lines,
+      '',
+      '[답] 아래 JSON 하나만 코드블록으로 답하세요.',
+      '```json',
+      JSON.stringify({
+        from: 'page | search | none',
+        bean: { name: '', shop: '', roast: '라이트 | 미디엄-라이트 | 미디엄 | 미디엄-다크 | 다크', process: '워시드 | 내추럴 | 허니 | 무산소 발효 | 디카페인 | 블렌드', origin: '산지와 품종', notes: '컵 노트' },
+        pick: { recipe: '', grind: 0, why: '' },
+        recipe: {
+          title: '원두 이름 (HOT)', ice: 0, notes: ['추출 팁 한 줄'],
+          config: { theName: '원두 이름 · AI', dose: 15, grinderSize: 60, rpm: 80, pourList: [{ volume: 45, temperature: 93, flowRate: 3.5, pattern: 3, pausing: 30, isEnableVibrationBefore: 1, isEnableVibrationAfter: 2 }] },
+        },
+      }, null, 2),
+      '```',
+      ...LIMITS,
+    ].join('\n');
+  }
+
+  // 고른 레시피가 정말 있는지, 새 레시피를 머신이 받는지(check)까지 본 뒤에만 돌려준다.
+  function parseBeanAnswer(raw, recipes, check = () => {}) {
+    const data = extractJsonBlock(raw), pick = data.pick && typeof data.pick === 'object' ? data.pick : {};
+    const why = String(pick.why || '').trim().slice(0, 300), grind = Math.round(clamp(pick.grind, 0, 80, 0));
+    const from = ['page', 'search'].includes(data.from) ? data.from : 'none', bean = data.bean && typeof data.bean === 'object' ? data.bean : {};
+    const known = recipes.find(r => r.slug === String(pick.recipe || '').trim());
+    if (known) return { from, bean, why, slug: known.slug, grind: grind && grind !== known.config.grinderSize ? grind : 0, recipe: null };
+    if (!data.recipe || typeof data.recipe !== 'object') throw new Error('답에 고른 레시피도 새 레시피도 없어요. AI에 다시 요청해 주세요.');
+    const recipe = parseRecipeInput(data.recipe, { source: 'ai' });
+    // 계정의 기존 레시피와 이름이 같으면 등록할 때 섞인다
+    if (recipes.some(r => r.slug !== recipe.slug && r.config.theName === recipe.config.theName)) recipe.config.theName = `${recipe.config.theName.slice(0, 50)} · 새로`;
+    check(recipe.config);
+    return { from, bean, why, slug: recipe.slug, grind: 0, recipe };
   }
 
   function buildConsultPrompt(recipe, tasteLabel, memo = '') {
@@ -326,6 +386,8 @@
     CLAUDE_ARTIFACT,
     TASTES,
     buildBeanPrompt,
+    buildReadPrompt,
+    parseBeanAnswer,
     buildConsultPrompt,
     parseRecipeInput,
     dialInRecipe,

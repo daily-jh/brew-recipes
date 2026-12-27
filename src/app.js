@@ -1441,7 +1441,8 @@
 
   const screens = BrewScreens.create({
     read, write, esc, clock, notify, render, findRecipe, toneOf, total, addLog, ble, route: parseRoute, recipes: allRecipes, brew: handleBleBrew,
-    askAi(bean) { aiBean = { ...aiBean, ...bean, roast: bean.roast === '다크' ? '미디엄-다크' : bean.roast }; aiTab = 'create'; location.hash = '#ai'; },
+    addRecipe: upsertCustomRecipes,
+    choose(slug) { last = slug; write(LAST, last); },
   });
 
   // 새로고침하면 연결과 예약이 함께 사라진다. 조용히 없어지지 않게 알린다.

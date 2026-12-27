@@ -38,6 +38,7 @@
 - **다음 분쇄도**: 같은 원두와 레시피의 평가만 쓴다. 시면 가늘게, 쓰면 굵게(3 또는 5단계). 신 값과 쓴 값을 모두 알면 그 사이를 반으로 좁힌다. 사용자가 누를 때만 봉투에 저장되고 원장의 레시피는 바뀌지 않는다.
 - **물줄기 진단**: 마지막 물이 빠진 시간, 붓기를 끝낸 시각, 원두가 머금은 물을 재서 같은 레시피의 지난 잔(2잔 이상)의 가운데 값과 견준다. 기준이 모자라면 잰 값만 보여 준다. 물 빠짐은 8초이면서 30% 넘게 달라야 말한다.
 - **봉투 사진**: 이 페이지는 AI를 부르지 않는다. 요청을 복사해 주고, AI의 JSON이나 사진에서 복사한 글자를 `parseBag`이 읽어 칸을 채운다. 저장은 사용자가 한다.
+- **원두에 맞는 레시피**: 등록하거나 상품 주소를 바꾸면 한 번 고르게 한다. 먼저 배전도와 가공으로 정한 물 온도와 비율(`fit`, 일반적인 경향으로 정한 어림값)에 가까운 레시피를 보여 준다. 다른 사이트의 상품 페이지는 브라우저가 직접 읽을 수 없어서, 주소와 가진 레시피의 값을 담은 요청(`buildReadPrompt`)을 복사해 주고 AI의 답을 붙여 넣게 한다. `parseBeanAnswer`는 가진 레시피의 이름이 맞는지, 새 레시피를 머신이 받는지 확인한다.
 - **오늘의 추천**: 이 원두로 좋았던 기록, 새로 맞춘 분쇄도, 마신 지 오래된 정도, 계절, 시간대(늦으면 원두를 적게 쓰는 쪽)로 점수를 매기고 까닭을 함께 보여 준다.
 - **주문할 날**: 떨어질 날에서 `볶는 하루 + max(배송일, 쉬는 날)`을 뺀다. 배송되는 동안에도 원두가 쉬기 때문이다. 쉬는 날은 라이트 7일, 미디엄 5일, 다크 3일, 마시기 좋은 때는 볶은 뒤 28일까지로 둔 일반적인 기준이다([Simon and Bearns](https://simonandbearns.coffee/en/blogs/kaffeeblog/coffee-degassing-how-long-to-rest-filter-coffee-and-espresso), [Seattle Coffee Gear](https://www.seattlecoffeegear.com/blogs/learning-center/coffee-freshness-roast-dates-degassing)).
 - **완성 시각 예약**: 계획 시간에 분쇄·가열·배수 시간을 더해 거꾸로 센다. 처음엔 90초, 끝까지 잰 기록이 2잔 이상이면 그 가운데 값이다.
@@ -63,4 +64,4 @@ python3 src/fonts/subset.py <PretendardVariable.woff2>
 
 `brew-links`(예전 값, 읽기만 함), `brew-links-v2`(링크와 검증 상태), `brew-extracted`(머신 추출 확인), `brew-last`(마지막으로 고른 레시피), `brew-skin-v2`(디자인 스킨), `brew-kiosk-pins`(거치 빠른 추출 3슬롯), `brew-ble-log`(BLE 실행 기록), `brew-custom-recipes`(가져온 계정·공유·AI 레시피), `brew-xbloom-session`(로그인 유지 세션 토큰), `brew-schedule`(걸어 둔 예약의 시각과 이름, 새로고침으로 풀렸는지 알리는 용도).
 
-기록과 원두: `brew-beans`(봉투), `brew-journal`(추출 기록 300잔, 물줄기는 최근 40잔), `brew-bean-prefs`(쓰는 원두, 배송일), `brew-pending-buy`(다녀온 판매처), `brew-duel`·`brew-duels`(진행 중인 맛 대결과 전적), `brew-live`(내리는 중인 잔. 화면이 꺼지면 ‘끝 확인 못 함’으로 남긴다). 모두 이 브라우저에만 있다.
+기록과 원두: `brew-beans`(봉투), `brew-journal`(추출 기록 300잔, 물줄기는 최근 40잔), `brew-bean-prefs`(쓰는 원두, 배송일), `brew-pending-buy`(다녀온 판매처), `brew-reading`(레시피를 고르는 중인 원두), `brew-duel`·`brew-duels`(진행 중인 맛 대결과 전적), `brew-live`(내리는 중인 잔. 화면이 꺼지면 ‘끝 확인 못 함’으로 남긴다). 모두 이 브라우저에만 있다.

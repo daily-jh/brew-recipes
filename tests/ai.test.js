@@ -109,3 +109,31 @@ test('xBloom 클라우드/공유 recipeVo를 대시보드 레시피로 정규화
   assert.equal(norm.config.bypassTemperature, 0);
   assert.equal(norm.shareUrl, 'https://share-h5.xbloom.com/?id=abc123');
 });
+
+// ---- 상품 페이지를 읽고 레시피 고르기 ----
+const MINE = require('../dist/recipes.json');
+const answer = o => '골랐어요.\n```json\n' + JSON.stringify({ from: 'page', bean: { roast: '라이트' }, pick: { recipe: '', grind: 0, why: '향이 화사해서요.' }, recipe: null, ...o }) + '\n```';
+const check = c => { require('../src/ble.js'); globalThis.BrewBLE.buildRecipeFrames(c); };
+
+test('읽기 요청에 상품 주소와 가진 레시피의 값이 모두 들어간다', () => {
+  const ask = globalThis.BrewAI.buildReadPrompt({ name: '우일라', shop: '모모스커피', url: 'https://shop.example/1', roast: '라이트', process: '워시드' }, MINE);
+  assert.ok(ask.includes('https://shop.example/1') && ask.includes('짐작하지'));
+  for (const r of MINE) assert.ok(ask.includes(`- ${r.slug}: ${r.title}`));
+});
+
+test('AI가 고른 가진 레시피와 분쇄도를 읽고, 없는 이름은 받지 않는다', () => {
+  const { parseBeanAnswer } = globalThis.BrewAI;
+  const got = parseBeanAnswer(answer({ pick: { recipe: '5876', grind: 62, why: '이유' } }), MINE, check);
+  assert.deepEqual([got.slug, got.grind, got.recipe, got.from], ['5876', 62, null, 'page']);
+  assert.equal(parseBeanAnswer(answer({ pick: { recipe: '5876', grind: 65 }, from: '아무거나' }), MINE).grind, 0);
+  assert.equal(parseBeanAnswer(answer({ pick: { recipe: '5876' }, from: 'page | search | none' }), MINE).from, 'none');
+  assert.throws(() => parseBeanAnswer(answer({ pick: { recipe: '없는 것' } }), MINE), /새 레시피도 없어요/);
+});
+
+test('새 레시피는 머신이 받는 값인지 확인하고, 계정의 이름과 겹치지 않게 한다', () => {
+  const { parseBeanAnswer } = globalThis.BrewAI, config = { ...MINE[0].config, dose: 15, pourList: [{ volume: 45, temperature: 88, flowRate: 3.2, pattern: 3, pausing: 30 }, { volume: 180, temperature: 86, flowRate: 3, pattern: 1, pausing: 0 }] };
+  const got = parseBeanAnswer(answer({ recipe: { title: '브라질 다크 (HOT)', config } }), MINE, check);
+  assert.equal(got.recipe.water, 225); assert.equal(got.slug, got.recipe.slug);
+  assert.notEqual(got.recipe.config.theName, MINE[0].config.theName);
+  assert.throws(() => parseBeanAnswer(answer({ recipe: { title: 'x', config } }), MINE, () => { throw new Error('비율'); }), /비율/);
+});

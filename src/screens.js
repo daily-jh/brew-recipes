@@ -1,8 +1,8 @@
 // 실시간 추출(#live), 추출 기록(#journal), 원두(#beans) 화면과 그 저장값.
 // app.js 가 BrewScreens.create(ctx)로 만들고, 화면을 그릴 때와 눌렀을 때 불러 준다.
 (function (root) {
-  const J = root.BrewJournal, L = root.BrewLive;
-  const BEANS = 'brew-beans', BREWS = 'brew-journal', PREFS = 'brew-bean-prefs', PENDING = 'brew-pending-buy', DRAFT = 'brew-live', DUELS = 'brew-duels', DUEL = 'brew-duel';
+  const J = root.BrewJournal, L = root.BrewLive, AI = root.BrewAI;
+  const BEANS = 'brew-beans', BREWS = 'brew-journal', PREFS = 'brew-bean-prefs', PENDING = 'brew-pending-buy', DRAFT = 'brew-live', DUELS = 'brew-duels', DUEL = 'brew-duel', READING = 'brew-reading';
   const naver = q => `https://search.naver.com/search.naver?query=${encodeURIComponent(q)}`;
   const won = n => `${n.toLocaleString('ko-KR')}원`;
   const day = ts => new Date(ts).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
@@ -10,7 +10,8 @@
 
   // 원두 이름 뒤의 조사. 받침을 알 수 없는 글자(영문 등)는 받침이 없는 것으로 본다.
   function josa(name, withFinal, without) {
-    const code = name.charCodeAt(name.length - 1) - 0xAC00, final = code >= 0 && code < 11172 ? code % 28 : 0;
+    // 숫자는 0부터 9까지 읽는 소리의 받침 번호로 본다
+    const end = name.slice(-1), code = end.charCodeAt(0) - 0xAC00, final = /\d/.test(end) ? [21, 8, 0, 16, 0, 0, 1, 8, 8, 0][end] : code >= 0 && code < 11172 ? code % 28 : 0;
     return name + (final && !(withFinal === '으로' && final === 8) ? withFinal : without);
   }
 
@@ -22,6 +23,7 @@
     let beans = list(BEANS).filter(b => b && b.id), brews = list(BREWS).filter(b => b && b.id);
     let prefs = { active: '', ship: 3, ...(read(PREFS) || {}) };
     let live = null, form = null, openBrew = '', shopQuery = '', find = null, monthKey = '', bagText = '';
+    let reading = read(READING) || '', answer = null, readText = ''; // 레시피를 고르는 중인 원두와 AI가 준 답
     let duels = list(DUELS), duel = read(DUEL), revealed = null;
 
     const save = () => { brews = J.trim(brews); write(BEANS, beans); write(BREWS, brews); };
@@ -231,7 +233,7 @@
 
     // ---- 오늘의 추천 ----
     const WHY = {
-      liked: '이 원두로 딱 좋았던 레시피예요', retry: '새로 맞춘 분쇄도를 확인할 차례예요', likedBefore: '전에 맛이 좋았어요', new: '아직 내려 보지 않은 레시피예요',
+      picked: '이 원두에 맞춰 고른 레시피예요', liked: '이 원두로 딱 좋았던 레시피예요', retry: '새로 맞춘 분쇄도를 확인할 차례예요', likedBefore: '전에 맛이 좋았어요', new: '아직 내려 보지 않은 레시피예요',
       longAgo: '마신 지 일주일이 넘었어요', summer: '시원하게 마시기 좋은 때예요', late: '늦은 시간이라 원두를 적게 쓰는 쪽이에요',
     };
     function suggestion(current) {
@@ -308,9 +310,11 @@
         <div class="stack"><div><h3>${esc(b.name)}</h3><p class="small soft">${[b.shop, b.roast, b.process].filter(Boolean).map(esc).join(', ')}</p></div>
         <p><strong>${Math.round(b.left)}g</strong>, ${cupsLeft(b)}잔 남음${price ? `, 한 잔 ${won(price)}` : ''}</p>
         <p class="small ${f.key === 'late' || f.key === 'faded' ? 'warn' : 'soft'}">${fresh}</p>
+        ${b.about && b.about.notes ? `<p class="small soft">${esc([b.about.origin, b.about.notes].filter(Boolean).join(', '))}</p>` : ''}
+        ${b.pick && findRecipe(b.pick.slug) ? `<p class="small">고른 레시피: <a class="link" href="#${esc(b.pick.slug)}">${esc(findRecipe(b.pick.slug).title)}</a></p>` : ''}
         ${grinds.length ? `<p class="small">맞춘 분쇄도: ${grinds.join(', ')}</p>` : ''}
         <div class="btn-row">${on ? '<span class="chip ok">지금 쓰는 원두</span>' : b.left > 0 ? `<button type="button" class="chip" data-use-bean="${b.id}">이 원두로 바꾸기</button>` : ''}
-        <button type="button" class="chip" data-bean-form="${b.id}">고치기</button><button type="button" class="chip" data-bean-ai="${b.id}">AI 레시피</button></div></div></li>`;
+        <button type="button" class="chip" data-bean-form="${b.id}">고치기</button><button type="button" class="chip" data-bean-ai="${b.id}">${b.pick ? '레시피 다시 고르기' : '맞는 레시피 찾기'}</button></div></div></li>`;
     }
 
     function beanForm() {
@@ -324,17 +328,55 @@
           <label for="bag-text">직접 붙여 넣기</label><textarea id="bag-text" spellcheck="false">${esc(bagText)}</textarea><button type="button" class="btn subtle" data-bag-read>이 글로 채우기</button>
           <p id="bag-err" class="small warn" role="alert"></p></div></details>` : ''}
         <div><label for="bf-name">원두 이름</label><input class="field" id="bf-name" required maxlength="60" value="${esc(f.name || '')}" placeholder="예: 에티오피아 예가체프"></div>
+        <div><label for="bf-url">상품 주소 (AI가 읽고 맞는 레시피를 골라요)</label><input class="field" id="bf-url" type="url" placeholder="https://" value="${esc(f.url || '')}"></div>
         <div class="form-row-2"><div><label for="bf-grams">용량 (g)</label><input class="field" id="bf-grams" type="number" inputmode="numeric" min="10" max="5000" required value="${f.grams || 200}"></div>
           <div><label for="${isNew ? 'bf-roasted' : 'bf-left'}">${isNew ? '볶은 날' : '남은 양 (g)'}</label>${isNew ? `<input class="field" id="bf-roasted" type="date" value="${esc(f.roastedOn || '')}">` : `<input class="field" id="bf-left" type="number" inputmode="decimal" step="0.1" min="0" max="5000" value="${f.left}">`}</div></div>
         <div class="form-row-2"><div><label for="bf-roast">배전도</label><select id="bf-roast">${J.ROASTS.map(v => opt(v, f.roast)).join('')}</select></div>
           <div><label for="bf-process">가공</label><select id="bf-process">${J.PROCESSES.map(v => opt(v, f.process)).join('')}</select></div></div>
-        <details ${f.price || f.url || f.shop ? 'open' : ''}><summary>산 곳과 가격</summary><div class="form-grid">
+        <details ${f.price || f.shop ? 'open' : ''}><summary>산 곳과 가격</summary><div class="form-grid">
           <div><label for="bf-shop">판매처</label><input class="field" id="bf-shop" list="bf-shops" maxlength="40" value="${esc(f.shop || '')}"><datalist id="bf-shops">${root.BrewShops.map(s => `<option value="${esc(s.name)}">`).join('')}</datalist></div>
           <div><label for="bf-price">낸 돈 (배송비 포함, 원)</label><input class="field" id="bf-price" type="number" inputmode="numeric" min="0" max="1000000" value="${f.price || ''}"></div>
-          <div><label for="bf-url">상품 주소 (다음에 바로 다시 살 때 써요)</label><input class="field" id="bf-url" type="url" placeholder="https://" value="${esc(f.url || '')}"></div>
           ${isNew ? '' : `<div><label for="bf-roasted">볶은 날</label><input class="field" id="bf-roasted" type="date" value="${esc(f.roastedOn || '')}"></div>`}</div></details>
         <div class="btn-row"><button type="submit" class="btn main">${isNew ? '등록하기' : '저장하기'}</button><button type="button" class="btn subtle" data-bean-cancel>취소</button></div>
         ${isNew ? '' : `<button type="button" class="link warn small" data-bean-delete="${f.id}">이 봉투 지우기</button>`}</form></section>`;
+    }
+
+    // ---- 원두에 맞는 레시피: 먼저 가진 레시피에서 어림하고, 상품 페이지는 AI가 읽은 답을 받아 고른다 ----
+    const setReading = id => { reading = id; answer = null; readText = ''; write(READING, id); };
+    const spec = r => `원두 ${r.config.dose}g, 물 ${r.water}ml, 분쇄도 ${r.config.grinderSize}, ${r.config.pourList.length}번 나눠 붓기`;
+    function readBox() {
+      const b = beanOf(reading);
+      if (!b || form) return '';
+      if (answer) {
+        const r = answer.recipe || findRecipe(answer.slug), got = J.parseBag(JSON.stringify(answer.bean), [], Date.now()), about = J.makeAbout({ ...answer.bean, from: answer.from });
+        const facts = [about && about.origin, got.roast, got.process, about && about.notes].filter(Boolean).join(', ');
+        const source = { page: '상품 페이지를 읽었어요', search: '페이지가 열리지 않아 검색으로 찾은 정보예요', none: '페이지를 읽지 못해 직접 적은 정보로만 골랐어요' }[answer.from];
+        return `<section class="block stack" id="read-box"><h2>${answer.recipe ? '새 레시피를 만들었어요' : `${esc(josa(r.title, '이', '가'))} 잘 맞아요`}</h2>
+          ${answer.recipe ? `<p><strong>${esc(r.title)}</strong></p>` : ''}<p class="small">${esc(spec(answer.grind ? { ...r, config: { ...r.config, grinderSize: answer.grind } } : r))}</p>
+          ${answer.why ? `<p>${esc(answer.why)}</p>` : ''}<p class="small ${answer.from === 'page' ? 'soft' : 'warn'}">${source}${facts && answer.from !== 'none' ? `: ${esc(facts)}` : ''}</p>
+          <div class="btn-row"><button type="button" class="btn main" data-read-take>${answer.recipe ? '저장하고 이 레시피로 정하기' : '이 레시피로 정하기'}</button><button type="button" class="btn subtle" data-read-again>다시 읽기</button></div></section>`;
+      }
+      const f = J.fit(b, ctx.recipes(), brews), r = f.slug && findRecipe(f.slug);
+      const why = f.how === 'liked' ? '이 원두로 내려 딱 좋았던 레시피예요.' : f.how === 'near' ? `${b.roast} ${b.process}에는 ${Math.round(f.want)}°C쯤이 알맞은데, 이 레시피가 평균 ${f.heat}°C로 가장 가까워요.` : `${b.roast} ${b.process}에는 ${Math.round(f.want)}°C쯤이 알맞은데, 가진 레시피는 모두 온도가 멀어요. AI로 새 레시피를 만들어 보세요.`;
+      return `<section class="block stack" id="read-box"><h2>${r ? `${esc(b.name)}에는 ${esc(r.title)}` : `${esc(b.name)}에 맞는 레시피가 없어요`}</h2>
+        <p>${why}</p>${r ? `<p class="small soft">${esc(spec(r))}</p><button type="button" class="btn" data-read-near="${esc(r.slug)}">이 레시피로 정하기</button>` : ''}
+        <h3>${b.url ? '상품 페이지를 읽고 더 정확히 고르기' : '원두를 찾아보고 더 정확히 고르기'}</h3>
+        <p class="small soft">버튼을 누르면 요청이 복사되고 AI가 열려요. 붙여 넣어 보낸 뒤, 받은 답을 복사해 돌아오세요. 가진 레시피에서 고르고, 맞는 것이 없으면 새로 만들어요.${b.url ? '' : ' 원두에 상품 주소를 넣으면 그 페이지를 읽어요.'}</p>
+        <div class="btn-row"><button type="button" class="btn main" data-read-ai="https://claude.ai/new">Claude에 맡기기</button><button type="button" class="btn subtle" data-read-ai="https://chatgpt.com/">ChatGPT에 맡기기</button></div>
+        <button type="button" class="btn" data-read-paste>복사한 답 붙여 넣기</button>
+        <details ${readText ? 'open' : ''}><summary>직접 붙여 넣기</summary><div class="stack"><textarea id="read-text" aria-label="AI가 준 답" spellcheck="false">${esc(readText)}</textarea><button type="button" class="btn subtle" data-read-parse>이 답으로 고르기</button></div></details>
+        <p id="read-err" class="small warn" role="alert"></p><button type="button" class="link small" data-read-close>닫기</button></section>`;
+    }
+    function takeAnswer(raw) {
+      try { answer = AI.parseBeanAnswer(raw, ctx.recipes(), c => root.BrewBLE.buildRecipeFrames(c)); } catch (err) { document.getElementById('read-err').textContent = err.message; return; }
+      render(); showRead();
+    }
+    const showRead = () => { const n = document.getElementById('read-box'); if (n) n.scrollIntoView({ block: 'start' }); };
+    function choose(slug, why, next = {}) {
+      const b = beanOf(reading);
+      patchBean(b.id, { ...next, pick: { slug, why } }); setReading('');
+      if (!activeBean() || activeBean().id === b.id) ctx.choose(slug);
+      notify(`${b.name}에 맞는 레시피를 정했어요`); location.hash = `#${slug}`;
     }
 
     function rebuy() {
@@ -374,7 +416,7 @@
       const stock = sorted.filter(b => b.left > 0), gone = sorted.filter(b => !(b.left > 0));
       return `<header class="band plain"><div class="in"><h1 tabindex="-1">원두</h1></div></header><div class="in hub-grid">
         ${asks ? `<section class="ask"><p><strong>${esc(pending.name ? josa(pending.name, '을', '를') : pending.shop)}</strong>${pending.name ? '' : '에서 원두를'} 샀나요?</p><div class="btn-row"><button type="button" class="btn main sm" data-bought="yes">네, 봉투 등록</button><button type="button" class="btn subtle sm" data-bought="no">아니요</button></div></section>` : ''}
-        ${supplyHero(s)}${beanForm()}
+        ${readBox()}${supplyHero(s)}${beanForm()}
         <div class="hub-2col"><div class="stack">
           ${stock.length ? `<section><h2 class="sec">내 봉투</h2><ul class="bags">${stock.map(bag).join('')}</ul></section>` : ''}
           ${rebuy()}${finder()}
@@ -394,6 +436,8 @@
       const s = supply(), unrated = brews.find(b => b.status === 'done' && b.taste === null && !hidden(b) && Date.now() - Date.parse(b.at) < J.DAY), out = [];
       if (unrated) out.push(`<li><a href="#journal?open=${unrated.id}"><strong>${esc(unrated.title)} 맛은 어땠나요?</strong><small>한 번만 눌러 주면 다음 분쇄도를 골라 드려요</small></a></li>`);
       if (['now', 'soon', 'empty'].includes(s.key)) out.push(`<li><a href="#beans"><strong>${s.key === 'empty' ? '원두가 떨어졌어요' : s.key === 'now' ? '오늘 원두를 주문하는 게 좋아요' : `${day(s.orderBy)}까지 원두를 주문하세요`}</strong><small>${s.key === 'empty' ? '다시 살 원두와 판매처를 모아 두었어요' : `${s.cups}잔 남았고 ${day(s.runsOut)}쯤 떨어져요`}</small></a></li>`);
+      const mine = activeBean();
+      if (mine && !mine.pick) out.push(`<li><a href="#beans?read=${mine.id}"><strong>${esc(mine.name)}에 맞는 레시피를 골라 볼까요?</strong><small>${mine.url ? '상품 페이지를 읽고 골라 드려요' : '가진 레시피에서 고르거나 새로 만들어요'}</small></a></li>`);
       if (duel) out.push('<li><a href="#duel"><strong>맛 대결이 진행 중이에요</strong><small>마시고 투표하면 이름을 알려 드려요</small></a></li>');
       const pick = suggestion(current);
       if (pick) out.push(pick);
@@ -480,7 +524,27 @@
       if ((b = hit('[data-bean-form]'))) { openForm(beanOf(b.dataset.beanForm) || {}); return true; }
       if (hit('[data-bean-cancel]')) { form = null; render(); return true; }
       if ((b = hit('[data-bean-delete]'))) { beans = beans.filter(x => x.id !== b.dataset.beanDelete); form = null; save(); notify('봉투를 지웠어요. 추출 기록은 남아 있어요'); render(); return true; }
-      if ((b = hit('[data-bean-ai]'))) { const x = beanOf(b.dataset.beanAi); ctx.askAi({ bean: `${x.shop} ${x.name}`.trim(), roast: x.roast, process: x.process }); return true; }
+      if ((b = hit('[data-bean-ai]'))) { setReading(b.dataset.beanAi); render(); showRead(); return true; }
+      if ((b = hit('[data-read-ai]'))) {
+        const ask = AI.buildReadPrompt(beanOf(reading), ctx.recipes()), copying = navigator.clipboard ? navigator.clipboard.writeText(ask) : Promise.reject();
+        root.open(b.dataset.readAi, '_blank', 'noopener'); // 기다렸다 열면 아이폰이 새 창을 막는다
+        try { await copying; notify('요청을 복사했어요. AI에 붙여 넣어 보내 주세요'); } catch { readText = ask; render(); notify('복사가 막혀 요청을 아래 칸에 넣었어요. 직접 복사해 주세요'); }
+        return true;
+      }
+      if (hit('[data-read-paste]')) {
+        let raw; try { raw = await navigator.clipboard.readText(); } catch { document.getElementById('read-text').closest('details').open = true; document.getElementById('read-text').focus(); document.getElementById('read-err').textContent = '브라우저가 붙여 넣기를 막았어요. 위 칸을 길게 눌러 붙여 넣어 주세요.'; return true; }
+        takeAnswer(raw); return true;
+      }
+      if (hit('[data-read-parse]')) { readText = document.getElementById('read-text').value; takeAnswer(readText); return true; }
+      if ((b = hit('[data-read-near]'))) { choose(b.dataset.readNear, ''); return true; }
+      if (hit('[data-read-again]')) { answer = null; readText = ''; render(); showRead(); return true; }
+      if (hit('[data-read-close]')) { setReading(''); render(); return true; }
+      if (hit('[data-read-take]')) {
+        const old = beanOf(reading), got = answer.from === 'none' ? {} : J.parseBag(JSON.stringify(answer.bean), [], Date.now());
+        if (answer.recipe) ctx.addRecipe(answer.recipe);
+        choose(answer.slug, answer.why, { roast: got.roast || old.roast, process: got.process || old.process, about: J.makeAbout({ ...answer.bean, from: answer.from }) || old.about || null, grinds: answer.grind ? { ...old.grinds, [answer.slug]: answer.grind } : old.grinds });
+        return true;
+      }
       if ((b = hit('[data-buy]'))) { write(PENDING, { shop: b.dataset.buy, name: b.dataset.buyName || '', at: Date.now() }); return true; } // 링크는 그대로 열린다
       if ((b = hit('[data-bought]'))) {
         const p = read(PENDING) || {}; write(PENDING, null);
@@ -512,7 +576,10 @@
       save();
       // 아직 마시던 봉투가 있으면 새 봉투로 멋대로 바꾸지 않는다.
       if (!activeBean() && next.left > 0) setPrefs({ active: next.id });
-      form = null; render(); notify(old ? '봉투를 저장했어요' : `${josa(next.name, '을', '를')} 등록했어요`);
+      form = null;
+      const read = !old || (next.url && next.url !== old.url); // 등록하거나 주소를 바꾸면 한 번은 레시피를 고르게 한다
+      if (read) setReading(next.id);
+      render(); if (read) showRead(); notify(old ? '봉투를 저장했어요' : `${josa(next.name, '을', '를')} 등록했어요`);
       return true;
     }
     function input(e) { if (e.target.id === 'shop-q') { shopQuery = e.target.value; document.getElementById('shop-list').innerHTML = shopList(); } }
@@ -522,6 +589,7 @@
     function enter({ name, params }) {
       if (name === 'journal' && params.open) openBrew = params.open;
       if (name !== 'beans') form = null;
+      if (name === 'beans' && beanOf(params.read)) { if (reading !== params.read) setReading(params.read); }
       if (name !== 'duel') revealed = null;
       if (name !== 'monthly') monthKey = '';
       if (name !== 'live' && live && live.demo) { clearInterval(live.timer); live = null; }
