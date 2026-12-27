@@ -230,8 +230,9 @@
       const set = (id, text) => { const n = document.getElementById(id); if (n && n.textContent !== text) n.textContent = text; };
       const lost = !live.demo && !st.connected;
       set('live-head', head);
+      if (location.hash.startsWith('#live')) { const t = `${liveTitle()} · 지훈의 브루 레시피`; if (document.title !== t) document.title = t; }
       set('live-sub', lost ? '연결이 끊겨 값을 받지 못하고 있어요. 머신은 계속 내리고 있을 수 있어요' : sub);
-      set('live-cup', String(Math.round(v.cup || 0))); set('live-water', `${Math.round(v.water || 0)} / ${v.target}ml`); set('live-time', clock(v.elapsed));
+      set('live-cup', String(Math.round(v.cup || 0))); box.querySelector('.live-num')?.classList.toggle('low', (v.cup || 0) < v.target * 0.25); set('live-water', `${Math.round(v.water || 0)} / ${v.target}ml`); set('live-time', clock(v.elapsed));
       L.fill(box.querySelector('.server'), v.cup || 0, live.recipe);
       if (box.dataset.points !== String(v.trace.length)) { box.dataset.points = v.trace.length; box.querySelector('.versus-box').innerHTML = L.chart(live.recipe.config.pourList, v.trace); }
       for (const li of box.querySelectorAll('[data-step]')) {
@@ -301,7 +302,7 @@
       if (live.blind) return blindPage(r, v, done);
       const [head, sub] = done ? [title, `${r.title}, ${clock(v.elapsed)} 걸렸어요`] : words(v);
       return `<div class="live-field" id="live" data-tone="${toneOf(r)}"><div class="in live-grid">
-        <div class="live-cup">${L.server(r, { live: true })}<p class="live-num"><strong id="live-cup">${Math.round((done ? v.peak : v.cup) || 0)}</strong><span>g</span></p></div>
+        <div class="live-cup">${L.server(r, { live: true })}<p class="live-num${((done ? v.peak : v.cup) || 0) < v.target * 0.25 ? ' low' : ''}"><strong id="live-cup">${Math.round((done ? v.peak : v.cup) || 0)}</strong><span>g</span></p></div>
         <div class="live-side">
           ${live.demo ? '<p class="demo-note">12배속 연습 재생이에요. 머신은 움직이지 않고 기록도 남지 않아요.</p>' : ''}
           <div ${done ? '' : 'aria-live="polite"'}><h1 tabindex="-1" id="live-head">${esc(head)}</h1></div><p class="soft" id="live-sub">${esc(sub)}</p>
@@ -1211,6 +1212,8 @@
     }
 
     const running = () => Boolean(live && !live.demo && live.tracker.view(Date.now()).status === 'running');
+    // 탭 제목. 내리는 중, 연습 중, 끝난 뒤를 나눠 말한다.
+    const liveTitle = () => !live ? '추출 화면' : live.tracker.view(time()).status !== 'running' ? '추출 끝' : live.demo ? '연습 재생 중' : '추출 중';
     function enter({ name, params }) {
       if (name) quick = null;
       if (name === 'flavor' && beanOf(params.bean)) tasting = params.bean;
@@ -1235,7 +1238,7 @@
 
     return {
       pages: { live: livePage, journal: journalPage, beans: beansPage, duel: duelPage, monthly: monthPage, grind: grindPage, flavor: flavorPage, community: communityPage, backup: backupPage }, enter, after: () => { if (live && ctx.route().name === 'live') { const v = live.tracker.view(time()); if (v.status === 'running') paint(); else L.fill(document.querySelector('#live .server'), v.peak, live.recipe); } },
-      click, submit, input, change, begin, running, stopped: () => { if (running()) { live.tracker.finish('stopped', Date.now()); end(); } },
+      click, submit, input, change, begin, running, liveTitle, stopped: () => { if (running()) { live.tracker.finish('stopped', Date.now()); end(); } },
       askFiles, askText, tuned, versionBox, tryTaste, xbrwOpen, beanBar, backupCard, todos, recent, quickBox, brews: () => brews, beans: () => beans, overhead: () => J.overhead(brews),
     };
   }
