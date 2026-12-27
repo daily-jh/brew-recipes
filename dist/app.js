@@ -195,6 +195,7 @@
     { name: '맛 대결', href: '#duel', words: '비교 블라인드 투표 승패 전적', icon: '<path d="M4 7h7v9a3.5 3.5 0 0 1-7 0zM13 7h7v9a3.5 3.5 0 0 1-7 0z"/>' },
     { name: '한 달 결산', href: '#monthly', words: '통계 가격 지출 달력 월간', icon: '<path d="M4 6h16v14H4zM4 10.5h16M8.5 3.5v4M15.5 3.5v4"/>' },
     { name: '원두', href: '#beans', words: '구매 주문 재고 남은 양 로스터리 판매처 네이버 스토어 쇼핑', icon: '<path d="M5 8h14l-1 12H6zM9 8V6.5a3 3 0 0 1 6 0V8"/>' },
+    { name: '커뮤니티 레시피', href: '#community', words: 'xbloom 추천 공유 산지 가공 찾기', icon: '<circle cx="9" cy="9" r="3.2"/><path d="M3 19c.8-3.4 3-4.8 6-4.8s5.2 1.4 6 4.8M15.5 6.2a3 3 0 0 1 0 5.6M17.5 14.6c2 .6 3.1 2 3.5 4.4"/>' },
     { name: '결과 연결', href: '#connect', words: 'colab 코랩 공유 링크 붙여 넣기 json zip 내려받기', icon: '<path d="M8 5H6v15h12V5h-2M9 3.5h6v3H9zM9 13l2 2 4-4"/>' },
   ];
   // 다른 자리에 입구가 없는 기능들
@@ -568,6 +569,7 @@
                 <div class="btn-row">
                   <button type="submit" class="btn main" ${shareImporting ? 'disabled' : ''}>${shareImporting ? '레시피 불러오는 중…' : '공유 레시피 불러오기'}</button>
                   <a class="btn subtle" href="#account">내 계정 전체 불러오기 →</a>
+                  <a class="btn subtle" href="#community">커뮤니티에서 찾기</a>
                 </div>
                 <p id="share-import-status" class="small ${shareImportMsg.includes('실패') || shareImportMsg.includes('형식') ? 'warn' : 'soft'}" role="alert">${esc(shareImportMsg)}</p>
               </form>
@@ -1004,14 +1006,14 @@
       view.innerHTML = connect();
     } else if (name === 'beans') {
       view.innerHTML = screens.pages.beans();
-    } else if (['live', 'journal', 'duel', 'monthly'].includes(name)) {
+    } else if (['live', 'journal', 'duel', 'monthly', 'community'].includes(name)) {
       view.innerHTML = screens.pages[name]();
     } else {
       view.innerHTML = list();
     }
 
     const tab = linking || name === 'connect' ? 'connect'
-      : name === 'beans' ? 'beans'
+      : name === 'beans' || name === 'community' ? 'beans'
       : name === 'ai' ? 'ai'
       : name === 'schedule' ? 'schedule'
       : name === 'kiosk' ? 'kiosk'
@@ -1027,6 +1029,7 @@
       : name === 'duel' ? '맛 대결 · 지훈의 브루 레시피'
       : name === 'monthly' ? '한 달 결산 · 지훈의 브루 레시피'
       : name === 'journal' ? '추출 기록 · 지훈의 브루 레시피'
+      : name === 'community' ? '커뮤니티 레시피 · 지훈의 브루 레시피'
       : name === 'beans' ? '원두 · 지훈의 브루 레시피'
       : linking ? '내 xBloom 계정 · 지훈의 브루 레시피'
       : name === 'connect' ? '결과 연결 · 지훈의 브루 레시피'

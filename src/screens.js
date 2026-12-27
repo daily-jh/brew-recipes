@@ -1,7 +1,7 @@
 // 실시간 추출(#live), 추출 기록(#journal), 원두(#beans) 화면과 그 저장값.
 // app.js 가 BrewScreens.create(ctx)로 만들고, 화면을 그릴 때와 눌렀을 때 불러 준다.
 (function (root) {
-  const J = root.BrewJournal, L = root.BrewLive, AI = root.BrewAI;
+  const J = root.BrewJournal, L = root.BrewLive, AI = root.BrewAI, C = root.BrewCommunity;
   const BEANS = 'brew-beans', BREWS = 'brew-journal', PREFS = 'brew-bean-prefs', PENDING = 'brew-pending-buy', DRAFT = 'brew-live', DUELS = 'brew-duels', DUEL = 'brew-duel', READING = 'brew-reading', BACKUP = 'brew-backup';
   const SAVER = '브루 보관'; // 아이폰 단축어 이름. 화면의 안내와 같아야 한다
   const naver = q => `https://search.naver.com/search.naver?query=${encodeURIComponent(q)}`;
@@ -280,6 +280,52 @@
         <p class="versus-key"><span class="k-good">딱 좋았어요</span><span class="k-sour">시었어요</span><span class="k-bitter">썼어요</span></p></section>` : '';
     }
 
+    // ---- 커뮤니티 레시피 ----
+    const comm = { rows: null, error: '', query: '', busy: '', beanId: '', fail: '' };
+    const commBean = () => beanOf(comm.beanId) || activeBean();
+    async function openCommunity() {
+      if (comm.rows || comm.loading) return;
+      comm.loading = true; comm.error = '';
+      try { comm.rows = await C.load(); } catch (e) { comm.error = e.message; }
+      comm.loading = false;
+      if (ctx.route().name === 'community') render();
+    }
+    const commRow = r => {
+      const have = ctx.recipes().find(x => x.shareUrl === r.url);
+      return `<li><div><strong>${esc(r.name)}</strong><p class="small soft">${[r.why && r.why.length ? r.why.join(', ') : [r.origins.join(', '), r.process, r.roast].filter(Boolean).join(', '), r.author, r.likes ? `좋아요 ${r.likes.toLocaleString('ko-KR')}` : ''].filter(Boolean).map(esc).join('<br>')}</p>
+        <p class="small">원두 ${r.dose}g, 물 ${r.water}ml, 분쇄도 ${r.grind}, ${r.pours}번 나눠 붓기${r.pod ? '. xPod용으로 올라온 레시피예요' : ''}</p></div>
+        ${have ? `<a class="btn sm" href="#${esc(have.slug)}">열기</a>` : `<button type="button" class="btn sm" data-comm-take="${r.id}" ${comm.busy ? 'disabled' : ''}>${comm.busy === r.id ? '가져오는 중' : '가져오기'}</button>`}</li>`;
+    };
+    function commFound() {
+      const found = C.search(comm.rows, comm.query);
+      return !comm.query.trim() ? '' : found.length ? `<p class="small soft">${found.length}개를 찾았어요.${found.length > 20 ? ' 좋아요가 많은 20개예요.' : ''}</p><ul class="rebuy">${found.slice(0, 20).map(commRow).join('')}</ul>` : `<p class="small soft">‘${esc(comm.query.trim())}’에 맞는 레시피가 없어요.</p>`;
+    }
+    function communityPage() {
+      const b = commBean(), top = comm.rows && b ? C.similar(comm.rows, b) : [];
+      const outside = `<a class="link" href="${C.SITE}" ${ext}>xBloom 커뮤니티 열기</a>`;
+      const near = !b ? '<p>원두를 등록하면 산지와 가공이 가까운 레시피를 골라 드려요. <a class="link" href="#beans">원두 등록하기</a></p>'
+        : `<h2>${esc(b.name)}에 가까운 레시피</h2>${C.wanted(b).origins.length || b.process === '블렌드' ? '' : '<p class="small soft">원두 이름에서 산지를 알 수 없어 가공과 배전도로만 골랐어요. 이름에 산지를 넣으면 더 정확해요.</p>'}
+          ${top.length ? `<ul class="rebuy">${top.map(commRow).join('')}</ul>` : '<p>가까운 레시피가 없어요. 아래에서 직접 찾아보세요.</p>'}`;
+      return `<header class="band plain"><div class="in"><a class="back" href="#beans">원두</a><h1 tabindex="-1">커뮤니티 레시피</h1><p class="soft">xBloom 커뮤니티에 올라온 Studio용 레시피예요. 가져온 레시피는 내 레시피에 더해지고 계정에는 등록하지 않아요.</p></div></header>
+        <div class="in page stack">${comm.error ? `<section class="block stack"><p class="warn" role="alert">${esc(comm.error)}</p><p class="small soft">커뮤니티에서 공유 링크를 복사해 <a class="link" href="#ai?tab=import">가져오기</a>에 붙여 넣어도 돼요.</p><div class="btn-row"><button type="button" class="btn main" data-comm-retry>다시 시도</button></div>${outside}</section>`
+          : !comm.rows ? '<p role="status">커뮤니티 목록을 불러오고 있어요</p>'
+          : `${comm.fail ? `<p class="warn" role="alert">${esc(comm.fail)}</p>` : ''}<section class="block stack">${near}</section>
+            <section class="block stack"><h2>직접 찾기</h2><input class="field" id="comm-q" type="search" autocomplete="off" aria-label="커뮤니티 레시피 찾기" placeholder="산지, 가공, 로스터리 이름" value="${esc(comm.query)}"><div id="comm-found">${commFound()}</div>${outside}</section>`}</div>`;
+    }
+    async function takeShared(id) {
+      const row = comm.rows.find(r => r.id === id), b = commBean();
+      if (!row || comm.busy) return;
+      comm.busy = id; comm.fail = ''; render();
+      try {
+        const r = await root.BrewAccount.importSharedLink(row.url);
+        ctx.addRecipe(r); ctx.choose(r.slug);
+        // 아직 레시피를 고르지 않은 원두에만 적어 둔다. 이미 고른 것은 바꾸지 않는다.
+        if (b && !b.pick && C.similar(comm.rows, b).some(x => x.id === id)) patchBean(b.id, { pick: { slug: r.slug, why: '커뮤니티에서 고른 레시피예요' } });
+        comm.busy = ''; notify(`${josa(r.title, '을', '를')} 가져왔어요`);
+        if (ctx.route().name === 'community') location.hash = `#${r.slug}`;
+      } catch (e) { comm.busy = ''; comm.fail = `가져오지 못했어요. ${e.message}`; if (ctx.route().name === 'community') { render(); scrollTo(0, 0); } }
+    }
+
     // ---- 보관과 되돌리기 ----
     const backupText = () => J.exportText({ beans, brews, duels, at: nowIso(), extras: { ...ctx.extras(), settings: { ...ctx.extras().settings, ship: prefs.ship, active: prefs.active } } });
     function backupBox() {
@@ -350,7 +396,7 @@
         ${b.pick && findRecipe(b.pick.slug) ? `<p class="small">고른 레시피: <a class="link" href="#${esc(b.pick.slug)}">${esc(findRecipe(b.pick.slug).title)}</a></p>` : ''}
         ${grinds.length ? `<p class="small">맞춘 분쇄도: ${grinds.join(', ')}</p>` : ''}
         <div class="btn-row">${on ? '<span class="chip ok">지금 쓰는 원두</span>' : b.left > 0 ? `<button type="button" class="chip" data-use-bean="${b.id}">이 원두로 바꾸기</button>` : ''}
-        <button type="button" class="chip" data-bean-form="${b.id}">고치기</button><button type="button" class="chip" data-bean-ai="${b.id}">${b.pick ? '레시피 다시 고르기' : '맞는 레시피 찾기'}</button></div></div></li>`;
+        <button type="button" class="chip" data-bean-form="${b.id}">고치기</button><button type="button" class="chip" data-bean-ai="${b.id}">${b.pick ? '레시피 다시 고르기' : '맞는 레시피 찾기'}</button><a class="chip" href="#community?bean=${b.id}">커뮤니티 레시피</a></div></div></li>`;
     }
 
     function beanForm() {
@@ -552,6 +598,8 @@
       if (hit('[data-journal-merge]')) {
         restore(document.getElementById('journal-in').value); return true;
       }
+      if ((b = hit('[data-comm-take]'))) { await takeShared(Number(b.dataset.commTake)); return true; }
+      if (hit('[data-comm-retry]')) { openCommunity(); render(); return true; }
       if (hit('[data-backup-icloud]')) {
         // 앱을 떠나면 머신 연결이 끊길 수 있다. 내리는 중이거나 예약이 걸려 있으면 열지 않는다.
         if (running() || ble.getState().schedule) { e.preventDefault(); notify('추출이나 예약이 끝난 뒤에 보관해 주세요'); return true; }
@@ -629,7 +677,10 @@
       render(); if (read) showRead(); notify(old ? '봉투를 저장했어요' : `${josa(next.name, '을', '를')} 등록했어요`);
       return true;
     }
-    function input(e) { if (e.target.id === 'shop-q') { shopQuery = e.target.value; document.getElementById('shop-list').innerHTML = shopList(); } }
+    function input(e) {
+      if (e.target.id === 'comm-q') { comm.query = e.target.value; document.getElementById('comm-found').innerHTML = commFound(); }
+      if (e.target.id === 'shop-q') { shopQuery = e.target.value; document.getElementById('shop-list').innerHTML = shopList(); }
+    }
     function change(e) {
       if (e.target.id === 'journal-file') { const f = e.target.files[0]; if (f) f.text().then(restore, () => notify('파일을 읽지 못했어요')); return true; }
       if (e.target.id === 'ship-days') { setPrefs({ ship: Number(e.target.value) }); render(); return true; } return false;
@@ -639,6 +690,7 @@
     function enter({ name, params }) {
       if (name === 'journal' && params.open) openBrew = params.open;
       if (name === 'journal' && params.backup) { setBackup({ seen: Date.now() }); setTimeout(() => document.getElementById('backup')?.scrollIntoView({ block: 'start' })); }
+      if (name === 'community') { if (beanOf(params.bean)) comm.beanId = params.bean; comm.fail = ''; openCommunity(); }
       if (name !== 'beans') form = null;
       if (name === 'beans' && beanOf(params.read)) { if (reading !== params.read) setReading(params.read); }
       if (name !== 'duel') revealed = null;
@@ -650,7 +702,7 @@
     if (draft && draft.slug) { record(draft, { status: 'lost', seconds: 0, cup: null, trace: null }); write(DRAFT, null); }
 
     return {
-      pages: { live: livePage, journal: journalPage, beans: beansPage, duel: duelPage, monthly: monthPage }, enter, after: () => { if (live && ctx.route().name === 'live') { const v = live.tracker.view(time()); if (v.status === 'running') paint(); else L.fill(document.querySelector('#live .server'), v.peak, live.recipe); } },
+      pages: { live: livePage, journal: journalPage, beans: beansPage, duel: duelPage, monthly: monthPage, community: communityPage }, enter, after: () => { if (live && ctx.route().name === 'live') { const v = live.tracker.view(time()); if (v.status === 'running') paint(); else L.fill(document.querySelector('#live .server'), v.peak, live.recipe); } },
       click, submit, input, change, begin, running, stopped: () => { if (running()) { live.tracker.finish('stopped', Date.now()); end(); } },
       askText, tuned, tunedNote, beanLine, todos, recent, overhead: () => J.overhead(brews),
     };
