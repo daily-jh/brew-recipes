@@ -67,6 +67,19 @@
   let shareImporting = false;
   let shareImportMsg = '';
 
+  // 신맛, 쓴맛, 농도는 기록 화면과 같은 계산으로 한 가지만 바꾼다. 단맛은 온도를 바꾸는 일이라 새 레시피로 남긴다.
+  function dialIn() {
+    const r = findRecipe(dialSlug) || coreRecipes[0];
+    return dialTaste === 'sweet' ? { ...AI.dialInRecipe(r, 'sweet'), fresh: true } : screens.tryTaste(r.slug, dialTaste);
+  }
+  async function saveDial() {
+    const { recipe } = dialResult;
+    if (dialResult.fresh) { upsertCustomRecipes(recipe); notify(`‘${recipe.title}’ 레시피를 저장했어요`); }
+    else notify(`다음 잔부터 ${dialResult.apply()} 내려요`);
+    last = recipe.slug; write(LAST, last);
+    return recipe.slug;
+  }
+
   function addLog(kind, text) {
     bleLog = [{ at: nowIso(), kind, text }, ...bleLog].slice(0, 12);
     write(LOG_KEY, bleLog);
@@ -471,6 +484,7 @@
             ${(baseRecipe.notes || []).map(n => `<p class="note">${esc(n)}</p>`).join('')}
           </div>
         </div>
+        ${screens.versionBox(baseRecipe)}
         <div class="block">
           ${pours(r)}
           <div style="margin-top:20px">
@@ -490,7 +504,7 @@
     screens.enter({ name, params });
     if (name === 'ai') {
       if (['create', 'import', 'dialin'].includes(params.tab)) aiTab = params.tab;
-      if (findRecipe(params.dial)) { aiTab = 'dialin'; dialSlug = params.dial; dialResult = AI.dialInRecipe(findRecipe(dialSlug), dialTaste); }
+      if (findRecipe(params.dial)) { aiTab = 'dialin'; dialSlug = params.dial; dialResult = dialIn(); }
     }
     if (name === 'schedule' && findRecipe(params.recipe)) schedSlug = params.recipe;
     else if (name === 'schedule' && params.auto === '1' && findRecipe(last)) schedSlug = last;
@@ -532,7 +546,7 @@
     const recipes = allRecipes();
     const promptText = AI.buildBeanPrompt(aiBean);
     const dialBase = findRecipe(dialSlug) || recipes[0];
-    if (aiTab === 'dialin' && (!dialResult || !dialResult.recipe)) dialResult = AI.dialInRecipe(dialBase, dialTaste);
+    if (aiTab === 'dialin') dialResult = dialIn();
 
     return `<header class="band plain"><div class="in">
         <div class="top-bar"><h1 tabindex="-1">AI 스튜디오</h1>${skinSwitcher('mobile-skin')}</div>
@@ -628,13 +642,14 @@
             </section>
 
             ${dialResult ? `<section class="block stack">
-              <div class="title"><h2>추천 조정안: ${esc(dialResult.recipe.title)}</h2><span class="badge ai">원본 대비 비교</span></div>
+              <div class="title"><h2>${dialResult.stop ? '지금 값' : '다음 잔'}: ${esc(dialResult.recipe.title)}</h2></div>
               <p class="note">${esc(dialResult.reason)}</p>
               ${facts(dialResult.recipe)}
               ${curve(dialResult.recipe, dialBase)}
               <div class="btn-row">
-                <button type="button" class="btn main" id="dial-save-btn">조정 레시피 저장</button>
-                <button type="button" class="btn subtle" id="dial-brew-btn">저장 후 바로 추출</button>
+                ${dialResult.stop ? '<a class="btn main" href="#community">다른 레시피 찾기</a>' : ''}
+                ${dialResult.stop ? '' : `<button type="button" class="btn main" id="dial-save-btn">${dialResult.fresh ? '새 레시피로 저장' : '이 버전으로 정하기'}</button>
+                <button type="button" class="btn subtle" id="dial-brew-btn">저장 후 바로 추출</button>`}
               </div>
             </section>` : ''}
           </div>
@@ -1162,7 +1177,7 @@
     const dialTasteBtn = e.target.closest('[data-dial-taste]');
     if (dialTasteBtn) {
       dialTaste = dialTasteBtn.dataset.dialTaste;
-      dialResult = AI.dialInRecipe(findRecipe(dialSlug) || coreRecipes[0], dialTaste);
+      dialResult = dialIn();
       render();
       return;
     }
@@ -1219,15 +1234,11 @@
       return;
     }
     if (e.target.id === 'dial-save-btn' && dialResult) {
-      upsertCustomRecipes(dialResult.recipe);
-      last = dialResult.recipe.slug; write(LAST, last);
-      notify(`‘${dialResult.recipe.title}’ 조정 레시피를 저장했어요`);
-      location.hash = '#' + dialResult.recipe.slug;
+      location.hash = '#' + await saveDial();
       return;
     }
     if (e.target.id === 'dial-brew-btn' && dialResult) {
-      upsertCustomRecipes(dialResult.recipe);
-      await handleBleBrew(dialResult.recipe.slug);
+      await handleBleBrew(await saveDial());
       return;
     }
     if (e.target.id === 'ai-copy-consult') {
@@ -1410,7 +1421,7 @@
     }
     if (e.target.id === 'dial-recipe') {
       dialSlug = e.target.value;
-      dialResult = AI.dialInRecipe(findRecipe(dialSlug) || coreRecipes[0], dialTaste);
+      dialResult = dialIn();
       render();
       return;
     }
@@ -1448,9 +1459,9 @@
     ownKeys: () => Object.keys(localStorage).filter(k => k.startsWith('brew-') && k !== 'brew-xbloom-session'),
     // 보관 파일에 담을 것. 로그인 토큰, 예약, 진행 중인 추출은 넣지 않는다.
     extras: () => ({ recipes: customRecipes, links, brewed, settings: { last, pins, skin } }),
-    restore(raw, empty, replace) {
+    restore(raw, empty, versions, replace) {
       if (replace) { customRecipes = []; links = migrate(coreRecipes, null, nowIso()); brewed = {}; }
-      const wasEmpty = empty && !customRecipes.length, out = J.mergeExtras({ recipes: customRecipes, links, brewed }, raw, coreRecipes), s = out.settings;
+      const wasEmpty = empty && !customRecipes.length, out = J.mergeExtras({ recipes: customRecipes, links, brewed, versions }, raw, coreRecipes), s = out.settings;
       customRecipes = out.recipes; write(CUSTOM_KEY, customRecipes);
       links = out.links; write(KEY, links); brewed = out.brewed; write(BREWED, brewed);
       if (wasEmpty) {

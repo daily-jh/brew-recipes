@@ -174,11 +174,15 @@ test('보관 파일은 가져온 레시피와 원두 정보까지 그대로 되�
   assert.equal(out.links['5876'].verified, true); assert.equal(out.brewed['5876'], 'q'); assert.equal(out.settings.ship, 2);
 });
 
-test('원두 없이 정한 분쇄도도 되돌리고, 모르는 레시피와 이상한 값은 뺀다', () => {
-  const raw = JSON.stringify({ grinds: { 5876: 57, 없음: 50, constructor: 40 } }), cores = [{ slug: '5876' }];
-  assert.deepEqual(J.mergeExtras(none, raw, cores).grinds, { 5876: 57 });
-  for (const bad of [0, 81, 5.5, '57', null]) assert.deepEqual(J.mergeExtras(none, JSON.stringify({ grinds: { 5876: bad } }), cores).grinds, {});
-  assert.deepEqual(J.mergeExtras(none, '{}', cores).grinds, {});
+test('분쇄 가이드가 따로 적던 분쇄도는 기본 버전이 된다', () => {
+  const r = custom(), base = J.baseOf(r), g = base.grind - 3, cores = [{ slug: 'x' }];
+  const out = J.takeGrinds({}, { [r.slug]: g, 없음: 50, x: 40 }, [r, ...cores], iso(0));
+  assert.deepEqual(Object.keys(out), [r.slug]);
+  assert.equal(out[r.slug].def, 2); assert.equal(out[r.slug].list[0].grind, g); assert.equal(out[r.slug].list[0].ratio, base.ratio);
+  assert.deepEqual(J.takeGrinds(out, { [r.slug]: g }, [r], iso(0)), out, '다시 옮겨도 겹치지 않는다');
+  assert.equal(J.takeGrinds(out, { [r.slug]: g - 1 }, [r], iso(0))[r.slug].def, 2, '이미 정한 기본은 그대로');
+  for (const bad of [0, 81, 5.5, '57', null, base.grind]) assert.deepEqual(J.takeGrinds({}, { [r.slug]: bad }, [r], iso(0)), {});
+  assert.equal(J.mergeExtras(none, JSON.stringify({ recipes: [r], grinds: { [r.slug]: g } }), []).versions[r.slug].def, 2, '예전 보관 파일');
 });
 
 test('되돌려도 이미 있는 레시피와 링크는 바꾸지 않는다', () => {
@@ -203,6 +207,59 @@ test('일주일 넘게 보관하지 않고 새 기록이 있을 때만 알린다
   assert.equal(J.backupDue(data, { at: NOW - 8 * D }, NOW), true);
   assert.equal(J.backupDue(data, { at: NOW - 0.5 * D }, NOW), false);
   assert.equal(J.backupDue(data, { seen: NOW - 2 * D }, NOW), false);
+});
+
+const BASE = { grind: 60, dose: 15, ratio: 16 };
+const cup = (i, grind, water, taste, strength = null) => brew({ at: iso(20 - i), grind, water, taste, strength });
+const step = (...c) => { const a = J.nextStep(c.map((x, i) => cup(i, ...x)), 'a', 's', BASE); return a && [a.how, a.grind, a.ratio]; };
+
+test('다음 잔은 한 가지만 바꾼다: 시거나 쓰면 분쇄도, 농도만 아쉬우면 물', () => {
+  assert.equal(step(), null);
+  assert.deepEqual(step([60, 240, -1, -1]), ['step', 57, 16], '시고 연해도 분쇄도 먼저');
+  assert.deepEqual(step([57, 240, 0, -1]), ['less', 57, 15]);
+  assert.deepEqual(step([57, 240, 0, 1]), ['more', 57, 17]);
+  assert.deepEqual(step([57, 240, 0, 0]), ['keep', 57, 16]);
+  assert.deepEqual(step([57, 240, 0]), ['keep', 57, 16]);
+  assert.deepEqual(step([57, 240, 0, -1], [57, 225, 0, 1]), ['limit', 57, 15], '두 값 사이를 오가지 않는다');
+  assert.deepEqual(step([57, 180, 0, -1]), ['limit', 57, 12], '처음 비율에서 너무 멀면 멈춘다');
+});
+
+test('처음 분쇄도에서 6단계 넘게 멀어지면 멈춘다', () => {
+  assert.deepEqual(step([60, 240, -1], [57, 240, -1]), ['step', 54, 16]);
+  assert.deepEqual(step([60, 240, -1], [57, 240, -1], [54, 240, -1]), ['far', 54, 16]);
+});
+
+test('비율은 원두량을 곱해 정수가 되는 값만 고르고 배율의 끝수는 버린다', () => {
+  assert.equal(J.shiftRatio(15, 16, -1), 15); assert.equal(J.shiftRatio(16, 15, 1), 15.5); assert.equal(J.shiftRatio(14, 18.5, -1), 18); assert.equal(J.shiftRatio(15, 15.73, -1), 15);
+  assert.equal(J.nextStep([brew({ dose: 11.3, water: 180, taste: -1 })], 'a', 's', BASE).ratio, 16);
+});
+
+test('바꾼 레시피도 푸어 합계와 비율이 맞고 머신이 받는다', () => {
+  require('../src/ble.js');
+  const p = v => ({ theName: 'p', volume: v, temperature: 92, flowRate: 3, pattern: 3, pausing: 10, isEnableVibrationBefore: 2, isEnableVibrationAfter: 2 });
+  const r = { slug: 's', water: 259, config: { dose: 14, grandWater: 18.5, grinderSize: 65, rpm: 80, pourList: [50, 80, 70, 59].map(p) } };
+  for (const ratio of [16.5, 17, 18, 19, 20.5]) {
+    const out = J.withSet(r, { grind: 62, ratio });
+    assert.equal(out.water, 14 * ratio); assert.equal(out.config.pourList.reduce((n, x) => n + x.volume, 0), out.water);
+    assert.equal(out.config.grandWater, ratio); assert.equal(out.config.pourList[0].volume, 50); assert.equal(out.config.grinderSize, 62);
+    assert.doesNotThrow(() => globalThis.BrewBLE.buildRecipeFrames(out.config));
+  }
+  assert.equal(J.withSet(r, { grind: 65, ratio: 18.5 }), r); assert.equal(r.config.pourList[1].volume, 80);
+});
+
+test('버전은 2부터 쌓이고 같은 값은 다시 만들지 않으며 기본 버전은 지우지 않는다', () => {
+  let all = {}, n;
+  const add = (grind, ratio = 16) => { ({ all, n } = J.addVersion(all, 's', { grind, ratio, why: '시험' }, BASE, iso(0))); return n; };
+  assert.deepEqual([add(60), add(57), add(57, 15), add(57)], [1, 2, 3, 2]);
+  all.s = { ...all.s, def: 2 };
+  for (let g = 10; g < 40; g++) add(g);
+  assert.equal(all.s.list.length, 20); assert.ok(all.s.list.some(v => v.n === 2)); assert.equal(add(80), 34);
+});
+
+test('버전을 합칠 때 있던 것과 기본은 그대로 두고 없는 값만 더한다', () => {
+  const v = (n, grind) => ({ n, grind, ratio: 16, why: '', beanName: '', at: iso(0) }), mine = { s: { def: 2, list: [v(2, 57)] } };
+  const out = J.mergeVersions(mine, { s: { def: 3, list: [v(2, 57), v(3, 54)] }, t: { def: 2, list: [v(2, 50)] }, '"><b>': { list: [v(2, 1)] }, bad: { list: [{ n: 2, grind: 'x' }] } }, iso(0));
+  assert.equal(out.s.def, 2); assert.deepEqual(out.s.list.map(x => [x.n, x.grind]), [[2, 57], [3, 54]]); assert.equal(out.t.def, 2); assert.deepEqual(Object.keys(out), ['s', 't']);
 });
 
 test('백업을 열어 보면 만든 때와 개수를 알려 주고, 다른 파일은 받지 않는다', () => {

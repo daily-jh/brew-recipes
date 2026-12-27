@@ -28,19 +28,14 @@ test('AI 마크다운 응답과 bleUI steps 형식 모두 표준 xBloom 레시�
   assert.equal(r.config.pourList[1].pattern, 2);
 });
 
-test('테이스팅 피드백(시다/쓰다)에 따라 분쇄도와 온도를 즉시 미세조정한다', () => {
+test('단맛 강화는 온도를 낮춰 가는 새 레시피를 만들고 분쇄도와 물은 그대로 둔다', () => {
   const base = parseRecipeInput({
     title: '테스트',
     config: { dose: 15, grinderSize: 60, rpm: 80, pourList: [{ volume: 50, temperature: 92, flowRate: 3.5, pattern: 3, pausing: 25 }, { volume: 175, temperature: 92, flowRate: 3.5, pattern: 2, pausing: 0 }] },
   });
-  const sourFix = dialInRecipe(base, 'sour');
-  assert.equal(sourFix.recipe.config.grinderSize, 57);
-  assert.equal(sourFix.recipe.config.pourList[0].temperature, 94);
-  assert.equal(sourFix.recipe.config.pourList[0].pausing, 30);
-
-  const bitterFix = dialInRecipe(base, 'bitter');
-  assert.equal(bitterFix.recipe.config.grinderSize, 63);
-  assert.equal(bitterFix.recipe.config.pourList[0].temperature, 90);
+  const { recipe } = dialInRecipe(base, 'sweet');
+  assert.deepEqual([recipe.config.grinderSize, recipe.water, recipe.config.pourList.map(p => p.temperature)], [60, 225, [93, 92]]);
+  assert.throws(() => dialInRecipe(base, 'sour'), /단맛/);
 });
 
 test('한국어 자연어 예약 문장에서 시각·반복·레시피를 정확히 추출한다', () => {
@@ -82,7 +77,7 @@ test('맛 조정 결과는 모두 머신이 받는 범위 안에 있다', () => 
   require('../src/ble.js');
   for (const { config } of require('./ble-golden.json').cases.filter(c => c.config.pourList.length > 1)) {
     const base = parseRecipeInput({ title: '기준', config });
-    for (const t of globalThis.BrewAI.TASTES) assert.doesNotThrow(() => globalThis.BrewBLE.buildRecipeFrames(dialInRecipe(base, t.key).recipe.config));
+    assert.doesNotThrow(() => globalThis.BrewBLE.buildRecipeFrames(dialInRecipe(base, 'sweet').recipe.config));
   }
 });
 
