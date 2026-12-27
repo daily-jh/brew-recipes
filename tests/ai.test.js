@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 require('../src/logic.js');
 require('../src/account.js');
-require('../src/ai.js');
+require('../src/grind.js'); require('../src/ai.js');
 
 const { buildBeanPrompt, parseRecipeInput, dialInRecipe, parseNaturalSchedule } = globalThis.BrewAI;
 const { normalizeCloudRecipe } = globalThis.BrewAccount;
