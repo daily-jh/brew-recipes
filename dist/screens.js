@@ -2,7 +2,7 @@
 // app.js 가 BrewScreens.create(ctx)로 만들고, 화면을 그릴 때와 눌렀을 때 불러 준다.
 (function (root) {
   const J = root.BrewJournal, L = root.BrewLive, AI = root.BrewAI, S = root.BrewShots, G = root.BrewGrind, F = root.BrewFlavor, C = root.BrewCommunity;
-  const BEANS = 'brew-beans', BREWS = 'brew-journal', PREFS = 'brew-bean-prefs', PENDING = 'brew-pending-buy', DRAFT = 'brew-live', DUELS = 'brew-duels', DUEL = 'brew-duel', READING = 'brew-reading', GRINDS = 'brew-grinds', BACKUP = 'brew-backup';
+  const BEANS = 'brew-beans', BREWS = 'brew-journal', PREFS = 'brew-bean-prefs', PENDING = 'brew-pending-buy', DRAFT = 'brew-live', DUELS = 'brew-duels', DUEL = 'brew-duel', READING = 'brew-reading', GRINDS = 'brew-grinds', BACKUP = 'brew-backup', UNDO = 'brew-undo';
   const SAVER = '브루 보관'; // 아이폰 단축어 이름. 화면의 안내와 같아야 한다
   const naver = q => `https://search.naver.com/search.naver?query=${encodeURIComponent(q)}`;
   const won = n => `${n.toLocaleString('ko-KR')}원`;
@@ -302,11 +302,13 @@
       const rows = [['바디', b.about && b.about.body], ['산미', b.about && b.about.acidity]].map(([n, v]) => [n, F.level(v)]).filter(x => x[1]);
       return rows.length ? `<ul class="levels">${rows.map(([name, v]) => `<li><span>${name}</span><span class="pips" role="img" aria-label="${v.of}칸 중 ${v.n}칸">${Array.from({ length: v.of }, (_, i) => `<i class="${i < v.n ? 'on' : ''}"></i>`).join('')}</span></li>`).join('')}</ul>` : '';
     }
+    const gradeTag = b => b.grade ? `<span class="badge grade">${b.grade}</span>` : '';
+    const gradeRow = b => `<div><p class="pick-label">내 등급</p><div class="pick" role="group" aria-label="${esc(b.name)} 내 등급">${J.GRADES.map(g => `<button type="button" data-grade="${g}" data-bean="${esc(b.id)}" aria-pressed="${b.grade === g}">${g}</button>`).join('')}</div></div>`;
     function flavorCard(b) {
       const notes = notesOf(b), origin = b.about && b.about.origin;
-      if (!notes.length && !levels(b) && !origin) return '';
+      if (!notes.length && !levels(b) && !origin) return `<a class="link small" href="#flavor?bean=${b.id}">설명과 향미 보기</a>`;
       return `<div class="stack">${origin ? `<p class="small soft">${esc(origin)}</p>` : ''}${levels(b)}
-        ${notes.length ? `<ul class="notes">${notes.map(n => `<li>${dot(n.family)}${esc(n.word)}</li>`).join('')}</ul>` : ''}<a class="link small" href="#flavor?bean=${b.id}">향미 노트 보며 마시기</a></div>`;
+        ${notes.length ? `<ul class="notes">${notes.map(n => `<li>${dot(n.family)}${esc(n.word)}</li>`).join('')}</ul>` : ''}<a class="link small" href="#flavor?bean=${b.id}">설명과 향미 보기</a></div>`;
     }
     // 내리는 동안 이번 잔에서 무엇을 찾을지 미리 알려 준다
     function huntCard(b) {
@@ -323,19 +325,29 @@
         <details data-more="${brew.id}" ${moreFelt === brew.id ? 'open' : ''}><summary>${notes.length ? '노트에 없는 맛도 느꼈어요' : '맛 고르기'}</summary><div class="note-chips">${rest.map(f => feltChip(brew, f.name, f)).join('')}</div></details></div>`;
     }
     let moreFelt = '';
+    // 이 원두에 고른 레시피와 분쇄도. 다른 원두를 보고 있었다면 여기서 바로 이 원두로 바꾼다.
+    function fitCard(b) {
+      const r = b.pick && findRecipe(b.pick.slug), g = r && (b.grinds[r.slug] || r.config.grinderSize);
+      return `<section class="block stack"><h2>맞는 레시피</h2>${r ? `<p><a class="link" href="#${esc(r.slug)}">${esc(r.title)}</a>, 분쇄도 <strong>${g}</strong> (약 ${G.toMicron(g)}µm)</p>${b.pick.why ? `<p class="small soft">${esc(b.pick.why)}</p>` : ''}` : '<p class="small soft">아직 고른 레시피가 없어요.</p>'}
+        <div class="btn-row">${b.left > 0 && activeBean() !== b ? `<button type="button" class="btn main" data-use-bean="${b.id}">이 원두로 바꾸기</button>` : ''}${r ? '' : `<a class="btn subtle" href="#beans?read=${b.id}">레시피 고르기</a>`}</div></section>`;
+    }
     function flavorPage() {
       const b = beanOf(tasting) || activeBean() || beans[0];
-      const head = `<header class="band plain"><div class="in"><a class="back" href="#beans">원두</a><h1 tabindex="-1">${b ? `${esc(b.name)}의 향미` : '향미 노트'}</h1></div></header>`;
+      const head = `<header class="band plain"><div class="in"><a class="back" href="#beans">원두 모두 보기</a><h1 tabindex="-1">${b ? `${esc(b.name)} ${gradeTag(b)}` : '향미 노트'}</h1></div></header>`;
       if (!b) return `${head}<div class="in page"><p>원두를 등록하면 노트마다 어떻게 느껴지는지 알려 드려요.</p><div class="btn-row"><a class="btn main" href="#beans">원두 등록하기</a></div></div>`;
       const notes = notesOf(b), got = F.felt(brews, b.id), last = brews.find(x => x.beanId === b.id && !hidden(x)), mine = F.mine(brews.filter(x => !hidden(x))).slice(0, 6);
       const count = w => got.cups ? `<p class="small ${got.count[w] ? '' : 'soft'}">${got.count[w] ? `맛을 남긴 ${got.cups}잔 중 ${got.count[w]}잔에서 느꼈어요` : '아직 찾지 못했어요'}</p>` : '';
       const group = Object.entries(F.WHEN).map(([k, w]) => ({ ...w, rows: notes.filter(n => n.family && n.family.when === k) })), other = notes.filter(n => !n.family);
       return `${head}<div class="in hub-grid"><div class="hub-2col"><div class="stack">
         <section class="block stack">${beans.length > 1 ? `<div><label for="flavor-bean">원두</label><select id="flavor-bean">${beans.map(x => `<option value="${x.id}" ${x === b ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
-          <p class="small soft">${[b.shop, b.about && b.about.origin, b.roast, b.process].filter(Boolean).map(esc).join(', ')}</p>${levels(b)}
+          ${b.about && b.about.desc ? `<p>${esc(b.about.desc)}</p>` : ''}
+          <p class="small soft">${[b.shop, b.about && b.about.origin, b.roast, b.process].filter(Boolean).map(esc).join(', ')}</p>
+          <p class="small">${b.left > 0 ? `${Math.round(b.left)}g, ${cupsLeft(b)}잔 남음` : '다 마신 원두예요'}</p>${levels(b)}
           ${notes.length ? `<ul class="notes">${notes.map(n => `<li>${dot(n.family)}${esc(n.word)}</li>`).join('')}</ul>${b.about.from === 'search' ? '<p class="small warn">검색으로 찾은 노트라 실제와 다를 수 있어요.</p>' : ''}`
             : `<p>아직 컵 노트가 없어요. 상품 화면을 읽거나 직접 적어 주세요.</p><div class="btn-row"><a class="btn main" href="#beans?read=${b.id}">상품 화면 읽기</a></div>`}
-          <button type="button" class="link small" data-flavor-edit="${b.id}">노트 고치기</button></section>
+          <button type="button" class="link small" data-flavor-edit="${b.id}">설명과 노트 고치기</button>
+          ${gradeRow(b)}</section>
+        ${fitCard(b)}
         ${notes.length ? `<section class="block stack"><h2>식는 동안 차례로 찾아보기</h2>
           ${group.map(g => `<div class="stage"><h3>${g.name}</h3><p class="small soft">${g.note}</p>${g.rows.length ? `<ul class="note-list">${g.rows.map(n => `<li>${dot(n.family)}<div><strong>${esc(n.word)}</strong><p>${n.family.hint}</p><p class="small soft">${n.family.try}</p>${count(n.word)}</div></li>`).join('')}</ul>` : ''}</div>`).join('')}
           ${other.length ? `<p class="small soft">${other.map(n => esc(n.word)).join(', ')}: 설명을 준비하지 못한 노트예요. 비슷한 음식의 향을 떠올리며 찾아보세요.</p>` : ''}</section>` : ''}</div>
@@ -447,39 +459,87 @@
     }
 
     // ---- 보관과 되돌리기 ----
-    const backupText = () => J.exportText({ beans, brews, duels, at: nowIso(), extras: { ...ctx.extras(), grinds: ownGrinds, settings: { ...ctx.extras().settings, ship: prefs.ship, active: prefs.active } } });
+    const backupText = shots => J.exportText({ beans, brews, duels, at: nowIso(), shots, extras: { ...ctx.extras(), grinds: ownGrinds, settings: { ...ctx.extras().settings, ship: prefs.ship, active: prefs.active } } });
+    const ownShots = () => S.every().filter(s => beanOf(s.beanId));
+    // 아이폰의 앱 안 브라우저는 내려받기가 안 되어 공유창으로 저장한다. 안드로이드와 컴퓨터는 바로 내려받는다.
+    const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    const backupFile = () => new File([backupText(ownShots())], `brew-${new Date().toLocaleDateString('sv')}.txt`, { type: 'text/plain' });
+    const canSend = Boolean(navigator.canShare && navigator.canShare({ files: [new File(['1'], 'brew.txt', { type: 'text/plain' })] }));
+    let incoming = null; // 고른 백업 파일 { raw, info }. 누르기 전에는 아무것도 바꾸지 않는다
+    const infoText = i => [`원두 ${i.beans}개`, `기록 ${i.brews}개`, `가져온 레시피 ${i.recipes}개`, `캡처 ${i.shots}장`].join(', ');
+    function incomingBox() {
+      if (!incoming) return '';
+      const { info } = incoming, has = beans.length || brews.length;
+      return `<div class="ask stack" id="incoming" role="status"><p><strong>${info.at ? `${esc(when(info.at))}에 만든 백업이에요` : '백업을 읽었어요'}</strong></p><p class="small">${infoText({ ...info, shots: info.shots.length })}</p>
+        <button type="button" class="btn main" data-restore="add">${has ? '없는 것만 더하기' : '이 브라우저로 가져오기'}</button>
+        ${has ? `<p class="small soft">지금 있는 원두와 기록은 그대로 두고, 여기에 없는 것만 더해요.</p>
+        <button type="button" class="btn" data-restore="replace">백업 내용으로 통째로 바꾸기</button><p class="small soft">지금 여기 있는 원두 ${beans.length}개와 기록 ${brews.length}개 대신 백업 내용을 써요. 바꾼 뒤에도 바로 되돌릴 수 있어요.</p>` : ''}
+        <button type="button" class="link small" data-restore="cancel">그만두기</button></div>`;
+    }
     function backupBox() {
-      return `<section class="block stack" id="backup"><h2>기록 보관</h2>
+      const undo = read(UNDO), n = ownShots().length;
+      return `<section class="block stack" id="backup"><h2>전체 백업</h2>
         <p>${backup.at ? `${esc(when(new Date(backup.at).toISOString()))}에 보관했어요.` : '아직 보관한 적이 없어요.'}</p>
-        <p class="small soft">원두, 추출 기록, 내 레시피와 설정은 이 브라우저에만 있어요. 브라우저 기록을 지우면 함께 사라져요. 상품 캡처 사진은 보관 파일에 담지 않아요.</p>
-        ${backup.asked ? `<div class="ask" role="status"><p><strong>파일 앱에 저장됐나요?</strong></p><div class="btn-row"><button type="button" class="btn main sm" data-backup-done="yes">네, 저장됐어요</button><button type="button" class="btn subtle sm" data-backup-done="no">아니요</button></div></div>` : ''}
-        <div class="btn-row"><a class="btn ${backup.asked ? 'subtle' : 'main'}" href="shortcuts://run-shortcut?name=${encodeURIComponent(SAVER)}&input=clipboard" data-backup-icloud>iCloud에 보관하기</a><button type="button" class="btn subtle" data-backup-file>파일로 저장</button></div>
-        <details><summary>iCloud 보관 단축어 만들기 (처음 한 번)</summary><div class="stack"><ol class="stack small">
+        <p class="small soft">지금 ${infoText({ beans: beans.length, brews: brews.length, recipes: ctx.extras().recipes.length, shots: n })}과 설정이 이 브라우저에만 있어요. 브라우저 기록을 지우면 함께 사라져요. xBloom 로그인은 백업에 담지 않아요.</p>
+        ${backup.asked ? `<div class="ask" role="status"><p><strong>백업 파일이 저장됐나요?</strong></p><div class="btn-row"><button type="button" class="btn main sm" data-backup-done="yes">네, 저장됐어요</button><button type="button" class="btn subtle sm" data-backup-done="no">아니요</button></div></div>` : ''}
+        <div class="btn-row"><button type="button" class="btn ${backup.asked ? 'subtle' : 'main'}" data-backup-file>전체 백업 파일 저장</button>${canSend && !iphone ? '<button type="button" class="btn subtle" data-backup-send>다른 앱으로 보내기</button>' : ''}</div>
+        <p class="small soft">${iphone ? '공유창에서 ‘파일에 저장’을 고르면 iCloud Drive에 둘 수 있고, 카카오톡이나 메일로 다른 기기에 보낼 수도 있어요.' : '받은 파일을 드라이브나 메일로 옮기면 다른 기기에서도 읽을 수 있어요.'}</p>
+        <h3>백업 읽기</h3><p class="small soft">아이폰, 안드로이드, 컴퓨터 어디서든 이 홈페이지를 열고 백업 파일을 고르세요. Safari와 Bluefy도 저장 공간이 따로라서 이렇게 옮겨요.</p>
+        <label for="journal-file">백업 파일</label><input type="file" id="journal-file">
+        <p id="journal-err" class="warn" role="alert"></p>${incomingBox()}
+        ${undo ? `<div class="ask"><p class="small">${esc(when(undo.at))}에 백업 내용으로 바꿨어요. 되돌리면 그 뒤에 남긴 기록은 사라져요.</p><button type="button" class="btn subtle sm" data-restore="undo">바꾸기 전으로 되돌리기</button></div>` : ''}
+        <details><summary>글로 복사해서 옮기기</summary><div class="stack"><p class="small soft">파일을 주고받기 어려울 때 써요. 상품 캡처는 빠져요.</p>
+          <button type="button" class="btn subtle" data-journal-copy>모두 복사</button>
+          <label for="journal-in">복사한 기록</label><textarea id="journal-in" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+          <button type="button" class="btn" data-journal-merge>읽기</button></div></details>
+        ${iphone ? `<details><summary>단축어로 iCloud에 한 번에 보관하기</summary><div class="stack"><p class="small soft">단축어를 처음 한 번 만들어 두면 누를 때마다 iCloud Drive에 저장돼요. 상품 캡처는 빠져요.</p>
+          <a class="btn" href="shortcuts://run-shortcut?name=${encodeURIComponent(SAVER)}&input=clipboard" data-backup-icloud>iCloud에 보관하기</a><ol class="stack small">
           <li>1. 단축어 앱에서 +를 누르고 이름을 <strong>${SAVER}</strong>으로 바꿔요.</li>
           <li>2. ‘클립보드 가져오기’ 동작을 넣어요.</li>
           <li>3. ‘이름 설정’ 동작을 넣고 이름 칸에 변수 ‘현재 날짜’를 골라요.</li>
           <li>4. ‘파일 저장’ 동작을 넣고 ‘저장할 위치 묻기’를 끈 뒤 iCloud Drive 폴더를 골라요.</li></ol>
-          <p class="small soft">단축어 없이 쓰려면 ‘파일로 저장’을 누르고 ‘파일에 저장’을 고르세요.</p>
-          <button type="button" class="btn subtle" data-copy-text="${SAVER}">단축어 이름 복사</button></div></details>
-        <details><summary>되돌리기와 다른 브라우저로 옮기기</summary><div class="stack"><p class="small soft">보관한 파일을 고르면 없는 것만 더해요. 지금 있는 기록과 레시피는 지우거나 바꾸지 않아요. Safari와 Bluefy는 저장 공간이 따로라서, 옮길 때도 이렇게 해요.</p>
-          <label for="journal-file">보관한 파일</label><input type="file" id="journal-file">
-          <button type="button" class="btn subtle" data-journal-copy>모두 복사</button>
-          <label for="journal-in">복사한 기록</label><textarea id="journal-in" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea><p id="journal-err" class="warn" role="alert"></p>
-          <button type="button" class="btn" data-journal-merge>여기에 합치기</button></div></details></section>`;
+          <button type="button" class="btn subtle" data-copy-text="${SAVER}">단축어 이름 복사</button></div></details>` : ''}</section>`;
     }
-    function restore(raw) {
-      const err = document.getElementById('journal-err');
-      try {
-        const empty = !beans.length && !brews.length, out = J.merge({ beans, brews, duels }, raw, nowIso()), more = ctx.restore(raw, empty);
-        beans = out.beans; brews = out.brews; duels = out.duels; write(DUELS, duels); save();
-        ownGrinds = { ...more.grinds, ...ownGrinds }; write(GRINDS, ownGrinds);
-        const s = more.settings; // 설정은 아직 아무 기록도 없는 브라우저에서만 옮긴다
-        if (empty && [1, 2, 3, 4, 5, 7].includes(s.ship)) setPrefs({ ship: s.ship });
-        if (empty && beanOf(s.active)) setPrefs({ active: s.active });
-        if (!activeBean()) useNewest();
-        render();
-        notify(`원두 ${out.addedBeans}개, 기록 ${out.addedBrews}개, 레시피 ${more.addedRecipes}개를 더했어요${more.skipped ? `. 읽지 못한 레시피 ${more.skipped}개는 뺐어요` : ''}`);
-      } catch (e) { err.textContent = e.message; err.closest('details').open = true; }
+    // 파일이나 붙여 넣은 글을 읽어 내용만 보여 준다.
+    function openBackup(raw) {
+      try { incoming = { raw, info: J.readBackup(raw) }; render(); document.getElementById('incoming').scrollIntoView({ block: 'center' }); }
+      catch (e) { incoming = null; document.getElementById('incoming')?.remove(); document.getElementById('journal-err').textContent = e.message; }
+    }
+    // 바꾸기 전의 저장값을 글자 그대로 남긴다. 로그인 토큰은 건드리지 않으니 담지 않는다. 캡처는 지우지 않아 되돌릴 것이 없다.
+    const ownKeys = () => ctx.ownKeys().filter(k => k !== UNDO);
+    function saveUndo() {
+      write(UNDO, null);
+      const at = nowIso();
+      write(UNDO, { at, data: Object.fromEntries(ownKeys().map(k => [k, localStorage.getItem(k)])) });
+      return (read(UNDO) || {}).at === at;
+    }
+    function undoRestore() {
+      const undo = read(UNDO);
+      if (!undo || !undo.data) return;
+      for (const k of ownKeys()) localStorage.removeItem(k);
+      for (const [k, v] of Object.entries(undo.data)) if (v !== null) localStorage.setItem(k, v);
+      localStorage.removeItem(UNDO); location.reload();
+    }
+    async function restore(replace) {
+      const { raw, info } = incoming;
+      if (replace && !saveUndo()) { notify('되돌릴 자리를 만들지 못해 바꾸지 않았어요. 저장 공간을 확인해 주세요'); return; }
+      if (replace) {
+        beans = []; brews = []; duels = []; ownGrinds = {}; revealed = null; form = null; dial = null; openBrew = '';
+        setDuel(null); setReading(''); write(PENDING, null); setPrefs({ active: '' });
+      }
+      const empty = !beans.length && !brews.length, out = J.merge({ beans, brews, duels }, raw, nowIso()), more = ctx.restore(raw, empty, replace);
+      beans = out.beans; brews = out.brews; duels = out.duels; write(DUELS, duels); save();
+      ownGrinds = { ...more.grinds, ...ownGrinds }; write(GRINDS, ownGrinds);
+      const s = more.settings; // 설정은 아직 아무 기록도 없는 브라우저이거나 통째로 바꿀 때만 옮긴다
+      if (empty && [1, 2, 3, 4, 5, 7].includes(s.ship)) setPrefs({ ship: s.ship });
+      if (empty && beanOf(s.active)) setPrefs({ active: s.active });
+      if (!activeBean()) useNewest();
+      incoming = null;
+      const kept = (read(BREWS) || []).length === brews.length && (read(BEANS) || []).length === beans.length;
+      const shots = await S.take(info.shots, beans.map(b => b.id));
+      render();
+      notify(!kept ? '이 브라우저의 저장 공간이 모자라 다 저장하지 못했어요. 화면을 닫으면 사라질 수 있어요'
+        : `원두 ${out.addedBeans}개, 기록 ${out.addedBrews}개, 레시피 ${more.addedRecipes}개, 캡처 ${shots.added}장을 ${replace ? '가져와 바꿨어요' : '더했어요'}${more.skipped ? `. 읽지 못한 레시피 ${more.skipped}개는 뺐어요` : ''}${shots.failed ? `. 캡처 ${shots.failed}장은 저장하지 못했어요` : ''}`);
     }
 
     function journalPage() {
@@ -510,10 +570,11 @@
       const fresh = { unknown: '볶은 날을 넣으면 마시기 좋은 때를 알려 드려요', resting: `볶은 지 ${f.age}일, ${f.wait}일 더 쉬면 좋아요`, best: `볶은 지 ${f.age}일, 지금이 좋을 때예요`, late: `볶은 지 ${f.age}일, 서둘러 드세요`, faded: `볶은 지 ${f.age}일, 향이 많이 줄었을 거예요` }[f.key];
       const grinds = Object.entries(b.grinds).map(([slug, g]) => { const r = findRecipe(slug); return r ? `${esc(r.title)} ${g}` : ''; }).filter(Boolean);
       return `<li class="bag${on ? ' on' : ''}"><div class="bag-fill" aria-hidden="true"><i style="height:${b.grams ? Math.min(100, b.left / b.grams * 100) : 0}%"></i></div>
-        <div class="stack"><div><h3>${esc(b.name)}</h3><p class="small soft">${[b.shop, b.roast, b.process].filter(Boolean).map(esc).join(', ')}</p></div>
+        <div class="stack"><div><h3><a href="#flavor?bean=${b.id}">${esc(b.name)}</a></h3><p class="small soft">${[b.shop, b.roast, b.process].filter(Boolean).map(esc).join(', ')}</p></div>
         <p><strong>${Math.round(b.left)}g</strong>, ${cupsLeft(b)}잔 남음${price ? `, 한 잔 ${won(price)}` : ''}</p>
         <p class="small ${f.key === 'late' || f.key === 'faded' ? 'warn' : 'soft'}">${fresh}</p>
         ${flavorCard(b)}
+        ${gradeRow(b)}
         ${b.pick && findRecipe(b.pick.slug) ? `<p class="small">고른 레시피: <a class="link" href="#${esc(b.pick.slug)}">${esc(findRecipe(b.pick.slug).title)}</a></p>` : ''}
         ${grinds.length ? `<p class="small">맞춘 분쇄도: ${grinds.join(', ')}</p>` : ''}
         ${form || reading === b.id ? '' : shotStrip(b, 'bag')}
@@ -537,7 +598,8 @@
           <div><label for="${isNew ? 'bf-roasted' : 'bf-left'}">${isNew ? '볶은 날' : '남은 양 (g)'}</label>${isNew ? `<input class="field" id="bf-roasted" type="date" value="${esc(f.roastedOn || '')}">` : `<input class="field" id="bf-left" type="number" inputmode="decimal" step="0.1" min="0" max="5000" value="${f.left}">`}</div></div>
         <div class="form-row-2"><div><label for="bf-roast">배전도</label><select id="bf-roast">${J.ROASTS.map(v => opt(v, f.roast)).join('')}</select></div>
           <div><label for="bf-process">가공</label><select id="bf-process">${J.PROCESSES.map(v => opt(v, f.process)).join('')}</select></div></div>
-        <details id="bf-flavor" ${f.about && f.about.notes || f.flavor ? 'open' : ''}><summary>컵 노트와 세기</summary><div class="form-grid">
+        <details id="bf-flavor" ${f.about && (f.about.notes || f.about.desc) || f.flavor ? 'open' : ''}><summary>설명과 컵 노트</summary><div class="form-grid">
+          <div><label for="bf-desc">설명</label><textarea id="bf-desc" rows="3" maxlength="240" placeholder="예: 고소하고 달콤한 데일리 블렌드">${esc(f.about ? f.about.desc || '' : '')}</textarea></div>
           <div><label for="bf-notes">컵 노트 (쉼표로 나눠 주세요)</label><input class="field" id="bf-notes" maxlength="120" value="${esc(f.about ? f.about.notes : '')}" placeholder="예: 밀크 초콜릿, 말린 과일"></div>
           <div class="form-row-2">${[['bf-body', '바디', f.about && f.about.body], ['bf-acidity', '산미', f.about && f.about.acidity]].map(([id, name, v]) => `<div><label for="${id}">${name}</label><select id="${id}"><option value="">모름</option>${[...new Set([...(v ? [v] : []), '1/4', '2/4', '3/4', '4/4'])].map(x => `<option value="${x}" ${x === v ? 'selected' : ''}>${x.replace('/', '칸 / ')}칸</option>`).join('')}</select></div>`).join('')}</div></div></details>
         <details ${f.price || f.shop ? 'open' : ''}><summary>산 곳과 가격</summary><div class="form-grid">
@@ -568,7 +630,7 @@
       render();
       notify(r.failed ? `캡처 ${r.failed}장을 저장하지 못했어요. 저장 공간과 파일을 확인해 주세요` : `캡처 ${r.added}장을 저장했어요${r.over ? `. 원두마다 ${S.LIMIT}장까지라 ${r.over}장은 뺐어요` : ''}`);
     }
-    S.load().then(n => { if (n && ctx.route().name === 'beans' && !form) render(); }).catch(() => {});
+    S.load().then(n => { if (n && ['beans', 'journal'].includes(ctx.route().name) && !form) render(); }).catch(() => {});
 
     const spec = r => `원두 ${r.config.dose}g, 물 ${r.water}ml, 분쇄도 ${r.config.grinderSize}, ${r.config.pourList.length}번 나눠 붓기`;
     function readBox() {
@@ -576,7 +638,7 @@
       if (!b || form) return '';
       if (answer) {
         const r = answer.recipe || findRecipe(answer.slug), got = J.parseBag(JSON.stringify(answer.bean), [], Date.now()), about = J.makeAbout({ ...answer.bean, from: answer.from });
-        const facts = [about && about.origin, got.roast, got.process, about && about.notes, about && about.body && `바디 ${about.body}`, about && about.acidity && `산미 ${about.acidity}`].filter(Boolean).join(', ');
+        const facts = [about && about.desc, about && about.origin, got.roast, got.process, about && about.notes, about && about.body && `바디 ${about.body}`, about && about.acidity && `산미 ${about.acidity}`].filter(Boolean).join(', ');
         const source = { page: '상품 페이지를 읽었어요', photo: '보낸 상품 화면을 읽었어요', search: '상품 화면이 아니라 검색으로 찾은 정보예요', none: '상품 화면을 읽지 못해 직접 적은 배전도와 가공으로만 골랐어요' }[answer.from];
         const read = ['page', 'photo'].includes(answer.from);
         return `<section class="block stack" id="read-box"><h2>${answer.recipe ? '새 레시피를 만들었어요' : `${esc(josa(r.title, '이', '가'))} 잘 맞아요`}</h2>
@@ -613,9 +675,9 @@
 
     function rebuy() {
       const rows = J.rank(beans, brews).filter(x => x.cups > 0).slice(0, 5);
-      return rows.length ? `<section class="block"><h2>마셔 본 원두</h2><p class="small soft">맛이 좋았던 순서예요.</p><ul class="rebuy">${rows.map(({ bean: b, cups, rated, good, again }) => {
+      return rows.length ? `<section class="block"><h2>마셔 본 원두</h2><p class="small soft">내 등급과 맛이 좋았던 순서예요.</p><ul class="rebuy">${rows.map(({ bean: b, cups, rated, good, again }) => {
         const price = J.cupPrice(b);
-        return `<li><div><strong>${esc(b.name)}</strong><p class="small soft">${good ? `${cups}잔 중 ${good}잔이 딱 좋았어요` : rated ? `${cups}잔을 마셨고 아직 딱 맞은 잔은 없어요` : `${cups}잔을 마셨고 맛은 아직 남기지 않았어요`}${again ? '. 또 마시고 싶은 원두예요' : ''}</p>${b.price ? `<p class="small">지난번 ${b.grams}g ${won(b.price)}, 한 잔 ${won(price)}</p>` : ''}</div>
+        return `<li><div><strong><a href="#flavor?bean=${b.id}">${esc(b.name)}</a></strong> ${gradeTag(b)}<p class="small soft">${good ? `${cups}잔 중 ${good}잔이 딱 좋았어요` : rated ? `${cups}잔을 마셨고 아직 딱 맞은 잔은 없어요` : `${cups}잔을 마셨고 맛은 아직 남기지 않았어요`}${again ? '. 또 마시고 싶은 원두예요' : ''}</p>${b.price ? `<p class="small">지난번 ${b.grams}g ${won(b.price)}, 한 잔 ${won(price)}</p>` : ''}</div>
           <a class="btn sm" href="${esc(b.url || naver(`${b.shop} ${b.name} 원두`))}" ${ext} data-buy="${esc(b.shop)}" data-buy-name="${esc(b.name)}">${b.url ? '다시 사기' : '네이버에서 찾기'}</a></li>`;
       }).join('')}</ul></section>` : '';
     }
@@ -659,10 +721,31 @@
     }
 
     // ---- 첫 화면에 보탤 것 ----
-    function beanLine() {
-      const b = activeBean();
-      if (!b) return `<a class="bean-line" href="#beans">${beans.length ? '지금 쓸 원두 고르기' : '원두를 등록하고 남은 잔 세기'}</a>`;
-      return `<a class="bean-line" href="#beans">${esc(b.name)}, ${cupsLeft(b)}잔 남음</a>`;
+    // 지금 쓰는 원두, 그 노트, 이 레시피에 쓸 분쇄도를 한곳에 모은다. 남은 봉투가 여럿이면 여기서 바로 바꾼다.
+    function beanBar(r, { pickable = true, pickLink = false } = {}) {
+      const b = activeBean(), stock = beans.filter(x => x.left > 0), g = r.config.grinderSize;
+      const name = x => `${x.grade ? `[${x.grade}] ` : ''}${esc(x.name)}, ${cupsLeft(x)}잔 남음`;
+      const head = pickable && (stock.length > 1 || (stock.length && !b))
+        ? `<select data-bean-pick aria-label="쓸 원두 고르기">${b ? '' : '<option value="">쓸 원두 고르기</option>'}${stock.map(x => `<option value="${esc(x.id)}" ${x === b ? 'selected' : ''}>${name(x)}</option>`).join('')}</select>`
+        : b ? `<a class="bean-name" href="#flavor?bean=${b.id}"><strong>${name(b)}</strong></a>` : `<a class="link" href="#beans">${stock.length ? '쓸 원두 고르기' : '원두 등록하고 노트 보기'}</a>`;
+      const notes = notesOf(b), picked = pickLink && b && b.pick && b.pick.slug !== r.slug && findRecipe(b.pick.slug);
+      return `<div class="bean-bar">${head}
+        ${notes.length ? `<a class="bean-notes" href="#flavor?bean=${b.id}" aria-label="향미 노트 자세히 보기"><ul class="notes">${notes.map(n => `<li>${dot(n.family)}${esc(n.word)}</li>`).join('')}</ul></a>`
+          : b ? `<a class="link small" href="#beans?read=${b.id}">아직 노트가 없어요. 상품 정보 읽기</a>` : ''}
+        ${b ? `<a class="link small" href="#flavor?bean=${b.id}">설명과 향미 보기</a>` : ''}
+        <a class="bean-grind" href="#grind?recipe=${esc(r.slug)}"><span>분쇄도</span><strong>${g}</strong><span>약 ${root.BrewGrind.toMicron(g)}µm</span><span class="link">바꾸기</span></a>
+        ${tunedNote(r)}
+        ${picked ? `<p class="small">이 원두에 고른 레시피는 <a class="link" href="#${esc(picked.slug)}">${esc(picked.title)}</a>예요.</p>` : ''}</div>`;
+    }
+    // 원두를 바꾸면 그 원두에 골라 둔 레시피도 함께 고른다. 레시피 상세 화면은 보던 레시피에 머문다.
+    function useBean(id) {
+      const b = beanOf(id);
+      if (!b) return;
+      setPrefs({ active: id });
+      const r = b.pick && findRecipe(b.pick.slug);
+      if (r) ctx.choose(r.slug);
+      notify(`${josa(b.name, '으로', '로')} 바꿨어요${ctx.scheduled() ? '. 걸어 둔 예약은 그대로예요' : ''}`);
+      render();
     }
     function todos(current) {
       const s = supply(), unrated = brews.find(b => b.status === 'done' && b.taste === null && !hidden(b) && Date.now() - Date.parse(b.at) < J.DAY), out = [];
@@ -758,7 +841,7 @@
         notify(await ctx.copyNow(backupText()) ? `원두 ${beans.length}개, 기록 ${brews.length}개와 내 레시피를 복사했어요` : '브라우저가 복사를 막았어요. 주소창 옆 설정에서 허용해 주세요'); return true;
       }
       if (hit('[data-journal-merge]')) {
-        restore(document.getElementById('journal-in').value); return true;
+        openBackup(document.getElementById('journal-in').value); return true;
       }
       if ((b = hit('[data-comm-take]'))) { await takeShared(Number(b.dataset.commTake)); return true; }
       if (hit('[data-comm-retry]')) { openCommunity(); render(); return true; }
@@ -770,20 +853,31 @@
         if (!await copied) notify('복사가 막혔어요. ‘파일로 저장’을 눌러 주세요');
         return true;
       }
-      if (hit('[data-backup-file]')) {
-        const file = new File([backupText()], `brew-${new Date().toLocaleDateString('sv')}.txt`, { type: 'text/plain' }), at = Date.now();
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-          try { await navigator.share({ files: [file] }); setBackup({ asked: at }); render(); } catch (err) { if (err.name !== 'AbortError') notify('저장 화면을 열지 못했어요. ‘모두 복사’를 써 주세요'); }
+      if (hit('[data-backup-file],[data-backup-send]')) {
+        const file = backupFile(), at = Date.now();
+        if (canSend && (iphone || hit('[data-backup-send]'))) {
+          try { await navigator.share({ files: [file] }); setBackup({ asked: at }); render(); } catch (err) { if (err.name !== 'AbortError') notify('공유창을 열지 못했어요. ‘글로 복사해서 옮기기’를 써 주세요'); }
           return true;
         }
         const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
         setBackup({ asked: at }); render(); return true;
       }
+      if ((b = hit('[data-restore]'))) {
+        const how = b.dataset.restore;
+        if (how === 'cancel') { incoming = null; render(); return true; }
+        if (running() || ble.getState().schedule) { notify('추출이나 예약이 끝난 뒤에 해 주세요'); return true; }
+        if (how === 'undo') undoRestore(); else if (incoming) { b.disabled = true; await restore(how === 'replace'); }
+        return true;
+      }
       if ((b = hit('[data-backup-done]'))) {
         const yes = b.dataset.backupDone === 'yes';
-        setBackup(yes ? { at: backup.asked, asked: 0 } : { asked: 0 }); render(); notify(yes ? '보관한 날을 적어 두었어요' : '아래 안내대로 단축어를 확인하거나 ‘파일로 저장’을 눌러 주세요'); return true;
+        setBackup(yes ? { at: backup.asked, asked: 0 } : { asked: 0 }); render(); notify(yes ? '보관한 날을 적어 두었어요' : '‘전체 백업 파일 저장’을 다시 눌러 주세요'); return true;
       }
-      if ((b = hit('[data-use-bean]'))) { setPrefs({ active: b.dataset.useBean }); notify(`${josa(beanOf(b.dataset.useBean).name, '으로', '로')} 바꿨어요`); render(); return true; }
+      if ((b = hit('[data-grade]'))) {
+        const bean = beanOf(b.dataset.bean), grade = bean.grade === b.dataset.grade ? '' : b.dataset.grade;
+        patchBean(bean.id, { grade }); notify(grade ? `${bean.name} 등급은 ${grade}예요` : '등급을 지웠어요'); render(); return true;
+      }
+      if ((b = hit('[data-use-bean]'))) { useBean(b.dataset.useBean); return true; }
       if ((b = hit('[data-bean-form]'))) { openForm(beanOf(b.dataset.beanForm) || {}); return true; }
       if (hit('[data-bean-cancel]')) { form = null; render(); return true; }
       if ((b = hit('[data-shot]'))) { openShot = openShot === b.dataset.shot ? '' : b.dataset.shot; render(); return true; }
@@ -833,9 +927,9 @@
       if (e.target.id !== 'bean-form') return false;
       e.preventDefault();
       const val = id => { const n = document.getElementById(id); return n ? n.value : undefined; }, old = beanOf(form.id);
-      const was = (old || form).about || null, typed = { notes: val('bf-notes'), body: val('bf-body'), acidity: val('bf-acidity') };
+      const was = (old || form).about || null, typed = { desc: val('bf-desc'), notes: val('bf-notes'), body: val('bf-body'), acidity: val('bf-acidity') };
       const same = Object.entries(typed).every(([k, v]) => v.trim() === ((was && was[k]) || ''));
-      const next = J.makeBean({ ...(old || {}), about: same ? was : { ...(was || {}), ...typed, from: 'user' }, grinds: form.grinds, name: val('bf-name'), grams: val('bf-grams'), left: old ? val('bf-left') : undefined, roastedOn: val('bf-roasted'), roast: val('bf-roast'), process: val('bf-process'), shop: val('bf-shop'), price: val('bf-price'), url: val('bf-url') }, newId(), nowIso());
+      const next = J.makeBean({ ...(old || {}), about: same ? was : { ...(was || {}), ...typed, from: 'user' }, grinds: form.grinds, grade: old ? old.grade : (beans.find(b => b.grade && b.name === val('bf-name').trim() && b.shop === val('bf-shop').trim()) || {}).grade, name: val('bf-name'), grams: val('bf-grams'), left: old ? val('bf-left') : undefined, roastedOn: val('bf-roasted'), roast: val('bf-roast'), process: val('bf-process'), shop: val('bf-shop'), price: val('bf-price'), url: val('bf-url') }, newId(), nowIso());
       beans = old ? beans.map(b => b === old ? next : b) : [next, ...beans];
       save();
       // 아직 마시던 봉투가 있으면 새 봉투로 멋대로 바꾸지 않는다.
@@ -853,11 +947,12 @@
       if (e.target.id === 'shop-q') { shopQuery = e.target.value; document.getElementById('shop-list').innerHTML = shopList(); }
     }
     function change(e) {
+      if (e.target.matches('[data-bean-pick]')) { useBean(e.target.value); return true; }
       if (e.target.id === 'dial-slug') { dial = { slug: e.target.value, click: 0 }; render(); return true; }
       if (e.target.id === 'flavor-bean') { tasting = e.target.value; render(); return true; }
       if (e.target.id === 'other-key') { other = { key: e.target.value, value: '' }; render(); return true; }
       if (e.target.dataset.shotAdd) { addShots(e.target); return true; }
-      if (e.target.id === 'journal-file') { const f = e.target.files[0]; if (f) f.text().then(restore, () => notify('파일을 읽지 못했어요')); return true; }
+      if (e.target.id === 'journal-file') { const f = e.target.files[0]; if (f) f.text().then(openBackup, () => notify('파일을 읽지 못했어요')); return true; }
       if (e.target.id === 'ship-days') { setPrefs({ ship: Number(e.target.value) }); render(); return true; } return false;
     }
 
@@ -881,7 +976,7 @@
     return {
       pages: { live: livePage, journal: journalPage, beans: beansPage, duel: duelPage, monthly: monthPage, grind: grindPage, flavor: flavorPage, community: communityPage }, enter, after: () => { if (live && ctx.route().name === 'live') { const v = live.tracker.view(time()); if (v.status === 'running') paint(); else L.fill(document.querySelector('#live .server'), v.peak, live.recipe); } },
       click, submit, input, change, begin, running, stopped: () => { if (running()) { live.tracker.finish('stopped', Date.now()); end(); } },
-      askFiles, askText, tuned, tunedNote, beanLine, todos, recent, overhead: () => J.overhead(brews),
+      askFiles, askText, tuned, beanBar, todos, recent, overhead: () => J.overhead(brews),
     };
   }
   root.BrewScreens = { create };

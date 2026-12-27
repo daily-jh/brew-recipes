@@ -61,6 +61,20 @@
     if (out.added && root.navigator.storage && root.navigator.storage.persist) root.navigator.storage.persist().catch(() => {});
     return out;
   }
+  // 백업 파일에서 온 캡처. 사진 글자가 아닌 것은 화면에 넣지 않는다.
+  const PHOTO = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
+  const makeShot = s => s && /^[\w-]{1,40}$/.test(s.id) && /^[\w-]{1,40}$/.test(s.beanId) && typeof s.url === 'string' && s.url.length < 2e7 && PHOTO.test(s.url) ? { id: s.id, beanId: s.beanId, at: Number(s.at) > 0 ? Number(s.at) : 0, url: s.url } : null;
+  async function take(rows, beanIds) {
+    const out = { added: 0, failed: 0 };
+    for (const row of rows) {
+      const shot = makeShot(row);
+      if (!shot) { out.failed++; continue; }
+      if (all.some(s => s.id === shot.id) || !beanIds.includes(shot.beanId) || of(shot.beanId).length >= LIMIT) continue;
+      try { await change(s => s.put(shot)); all.push(shot); out.added++; } catch { out.failed++; }
+    }
+    all.sort((a, b) => a.at - b.at);
+    return out;
+  }
   async function drop(ids) {
     await change(s => ids.forEach(id => s.delete(id)));
     all = all.filter(s => !ids.includes(s.id));
@@ -72,5 +86,5 @@
     return new File([bytes], `product-${i + 1}.jpg`, { type: 'image/jpeg' });
   }
 
-  root.BrewShots = { LIMIT, fitSize, toFile, load, add, drop, of, files: beanId => of(beanId).map(toFile) };
+  root.BrewShots = { LIMIT, fitSize, toFile, load, add, take, makeShot, drop, of, every: () => all.slice(), files: beanId => of(beanId).map(toFile) };
 })(typeof window !== 'undefined' ? window : globalThis);
