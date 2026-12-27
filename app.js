@@ -173,7 +173,7 @@
       </select></div>`;
   }
 
-  const facts = r => `<dl class="facts">${[['원두', `${r.config.dose}g`], ['추출수', `${r.water}ml`], ...(r.ice ? [['얼음', `${r.ice}g`]] : []), ['분쇄도', r.config.grinderSize], ['RPM', r.config.rpm], ['시간', clock(total(r))]]
+  const facts = (r, grind = true) => `<dl class="facts">${[['원두', `${r.config.dose}g`], ['추출수', `${r.water}ml`], ...(r.ice ? [['얼음', `${r.ice}g`]] : []), ...(grind ? [['분쇄도', r.config.grinderSize]] : []), ['RPM', r.config.rpm], ['시간', clock(total(r))]]
     .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
   const openLink = (r, kind = 'main') => {
     const href = isCustom(r) ? r.shareUrl : links[r.slug].url;
@@ -300,12 +300,12 @@
           <div class="hero-head">
             <div class="hero-title-group">
               <h2>${esc(r.title)}</h2>
-              <div class="hero-tags"><span class="hero-tag">${esc(r.tag)}</span>${screens.beanLine()}</div>
+              <div class="hero-tags"><span class="hero-tag">${esc(r.tag)}</span></div>
             </div>
             ${more('#' + r.slug, '자세히')}
           </div>
-          ${facts(r)}
-          ${screens.tunedNote(r)}
+          ${screens.beanBar(r)}
+          ${facts(r, false)}
           ${compareControl(r)}
           ${curve(r, cmp)}
           <button type="button" class="btn main" data-ble-brew="${r.slug}">바로 추출</button>
@@ -405,7 +405,7 @@
       const recipe = screens.tuned(findRecipe(slug));
       if (!recipe) return;
       sheet.dataset.tone = toneOf(recipe);
-      sheet.querySelector('.sheet-body').innerHTML = `<div class="sheet-head"><h2 id="sheet-title"><i class="dot" aria-hidden="true"></i>${esc(recipe.title)}</h2><p class="soft">${esc(recipe.tag)}</p></div>${facts(recipe)}${screens.tunedNote(recipe)}${curve(recipe)}
+      sheet.querySelector('.sheet-body').innerHTML = `<div class="sheet-head"><h2 id="sheet-title"><i class="dot" aria-hidden="true"></i>${esc(recipe.title)}</h2><p class="soft">${esc(recipe.tag)}</p></div>${screens.beanBar(recipe, { pickable: false })}${facts(recipe, false)}${curve(recipe)}
         <div class="btn-row"><button type="button" class="btn main" data-ble-brew="${slug}">지금 추출</button><a class="btn subtle" href="#schedule?recipe=${slug}">예약</a></div>
         ${next(recipe)}${more('#' + slug, '레시피 자세히 보기')}`;
       openSheet();
@@ -445,11 +445,12 @@
     const done = brewed[baseRecipe.slug] === baseRecipe.fingerprint;
     const cmp = compareSlug && compareSlug !== baseRecipe.slug ? findRecipe(compareSlug) : null;
     return `<header class="band" data-tone="${toneOf(baseRecipe)}"><div class="in"><a class="back" href="#">레시피 대시보드</a>
-        <div class="detail"><div><h1 tabindex="-1">${esc(baseRecipe.title)}</h1><p>${esc(baseRecipe.tag)}${detailScale !== 1 ? ` · ×${detailScale} 배율 적용` : ''}</p>${facts(r)}${screens.tunedNote(r)}</div>
+        <div class="detail"><div><h1 tabindex="-1">${esc(baseRecipe.title)}</h1><p>${esc(baseRecipe.tag)}${detailScale !== 1 ? ` · ×${detailScale} 배율 적용` : ''}</p>${facts(r)}</div>
         <div>${compareControl(baseRecipe)}${curve(r, cmp)}</div></div></div></header>
       <div class="in body">
         <div class="do">
           <div class="block stack">
+            ${screens.beanBar(r, { pickLink: true })}
             <button type="button" class="btn main" data-ble-brew="${baseRecipe.slug}">지금 추출</button>
             <div class="btn-row">
               <a class="btn subtle" href="#schedule?recipe=${baseRecipe.slug}">예약</a>
@@ -461,7 +462,7 @@
                 ${[0.75, 1, 1.25].map(f => `<button type="button" class="seg-btn" data-scale="${f}" aria-pressed="${detailScale === f}">×${f}</button>`).join('')}
               </div>
             </div>
-            <div class="sub-actions"><a href="#grind?recipe=${baseRecipe.slug}">분쇄도 ${r.config.grinderSize} (약 ${BrewGrind.toMicron(r.config.grinderSize)}µm) 보고 바꾸기 →</a><a href="#ai?dial=${baseRecipe.slug}">AI 맛 피드백으로 미세조정 →</a></div>
+            <div class="sub-actions"><a href="#ai?dial=${baseRecipe.slug}">AI 맛 피드백으로 미세조정 →</a></div>
           </div>
           <div class="block stack">
             ${state(baseRecipe) === 'none' ? '' : stateLabel(baseRecipe)}
@@ -671,7 +672,7 @@
 
     const form = `<form id="iphone-sched-form" class="form-grid">
         <div><label for="sched-recipe">레시피</label>
-          <select id="sched-recipe">${recipes.map(x => `<option value="${x.slug}" ${x.slug === r.slug ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select></div>
+          <select id="sched-recipe">${recipes.map(x => `<option value="${x.slug}" ${x.slug === r.slug ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select>${screens.beanBar(r)}</div>
         <div><label for="sched-time">${schedGoal === 'finish' ? '다 내려질 시각' : '시작할 시각'}</label>
           <input class="field sched-time" id="sched-time" type="time" required value="${esc(schedTime)}">
           <div class="pick" style="margin-top:8px">${quick.map(([v, name]) => `<button type="button" data-sched-quick="${v}">${name}</button>`).join('')}</div></div>
@@ -1440,7 +1441,7 @@
   const screens = BrewScreens.create({
     read, write, esc, clock, notify, render, findRecipe, toneOf, total, addLog, ble, route: parseRoute, recipes: allRecipes, brew: handleBleBrew,
     addRecipe: upsertCustomRecipes, askButtons,
-    choose(slug) { last = slug; write(LAST, last); },
+    choose(slug) { last = schedSlug = slug; write(LAST, last); }, scheduled: () => Boolean(bleState.schedule),
   });
 
   // 새로고침하면 연결과 예약이 함께 사라진다. 조용히 없어지지 않게 알린다.
