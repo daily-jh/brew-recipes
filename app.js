@@ -212,6 +212,7 @@
     { name: '계정 · 공유', href: '#account', words: '로그인 등록 공유 링크 가져오기 xbloom 클라우드', icon: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1-4 4-5.5 7.5-5.5s6.5 1.5 7.5 5.5"/>' },
     { name: '추출 기록', href: '#journal', words: '맛 평가 분쇄도 지도 물줄기 일지', icon: '<path d="M6 3.5h12v17H6zM9 8h6M9 12h6M9 16h3"/>' },
     { name: '백업', href: '#backup', words: '저장 복원 되돌리기 옮기기 자동 백업 icloud 단축어 파일 다른 기기', icon: '<path d="M12 4v10M8 10.5l4 4 4-4M5 16.5V20h14v-3.5"/>' },
+    { name: '머신 점검과 청소', href: '#machine', words: '머신 테스트 시험 연결 비상 정지 온수 예약 확인 그라인더 세정제 석회 디스케일', icon: '<path d="M5 4h14v4H5zM7 8v12h10V8M10 13l1.6 1.8L14.5 11"/>' },
     { name: '분쇄 가이드', href: '#grind', words: '분쇄도 굵기 마이크론 um µm 클릭 단계 코만단테 comandante c40 ek43 오드 ode 그라인더 환산', icon: '<path d="M7 3.5h10l-2 6H9zM9 9.5v4h6v-4M7 20.5h10l-1.5-7h-7z"/>' },
     { name: '향미 노트', href: '#flavor', words: '맛 향 컵 노트 테이스팅 공부 산미 바디 단맛 플레이버 휠', icon: '<path d="M12 20c-4-2.5-7-5.5-7-9.5A4 4 0 0 1 12 8a4 4 0 0 1 7 2.5c0 4-3 7-7 9.5z"/>' },
     { name: '맛 대결', href: '#duel', words: '비교 블라인드 투표 승패 전적', icon: '<path d="M4 7h7v9a3.5 3.5 0 0 1-7 0zM13 7h7v9a3.5 3.5 0 0 1-7 0z"/>' },
@@ -289,7 +290,7 @@
     });
     const heroImg = skin === 'oled' ? 'img/oled-kiosk.jpg' : 'img/studio-hero.jpg';
     const sched = bleState.schedule;
-    const todos = [...(screens.running() ? ['<li><a href="#live"><strong>지금 커피를 내리고 있어요</strong><small>컵이 차는 모습 보기</small></a></li>'] : []), ...screens.todos(r.slug)];
+    const todos = [...(screens.running() ? ['<li><a href="#live"><strong>지금 커피를 내리고 있어요</strong><small>컵이 차는 모습 보기</small></a></li>'] : []), ...screens.todos(r.slug), ...machine.todos()];
 
     return `<div class="in portal">
       <header class="top-bar">
@@ -329,6 +330,7 @@
           ${compareControl(r)}
           ${curve(r, cmp)}
           <button type="button" class="btn main" data-ble-brew="${r.slug}">바로 추출</button>
+          ${screens.quickBox(r)}
           <div class="sub-actions">
             <a href="#schedule?recipe=${r.slug}">예약 추출</a>
             <a href="#ai?dial=${r.slug}">AI 맛 조정</a>
@@ -509,6 +511,7 @@
   function readParams() {
     const { name, params } = parseRoute();
     screens.enter({ name, params });
+    if (name !== 'machine') machine.leave();
     if (name === 'ai') {
       if (['create', 'import', 'dialin'].includes(params.tab)) aiTab = params.tab;
       if (findRecipe(params.dial)) { aiTab = 'dialin'; dialSlug = params.dial; dialResult = dialIn(); }
@@ -861,6 +864,7 @@
           ${skinSwitcher()}
           <button type="button" class="btn subtle" data-open-night>야간 OLED 시계 대기 화면 켜기</button>
         </section>
+        <section class="block card-action"><a class="card-action-btn" href="#machine"><span><strong>머신 점검과 청소</strong><small class="soft">연결, 비상 정지, 예약이 되는지 차례로 시험하기</small></span><span aria-hidden="true">›</span></a></section>
       </div>
     </div>`;
   }
@@ -987,6 +991,8 @@
       }
     } else if (name === 'kiosk') {
       view.innerHTML = kioskPage();
+    } else if (name === 'machine') {
+      view.innerHTML = machine.page();
     } else if (name === 'connect') {
       view.innerHTML = connect();
     } else if (name === 'beans') {
@@ -1001,7 +1007,7 @@
       : name === 'beans' || name === 'flavor' || name === 'community' ? 'beans'
       : name === 'ai' ? 'ai'
       : name === 'schedule' ? 'schedule'
-      : name === 'kiosk' ? 'kiosk'
+      : name === 'kiosk' || name === 'machine' ? 'kiosk'
       : 'recipes';
     for (const a of document.querySelectorAll('[data-tab]')) {
       a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
@@ -1010,6 +1016,7 @@
       : name === 'ai' ? 'AI 스튜디오 · 지훈의 브루 레시피'
       : name === 'schedule' ? '예약 추출 · 지훈의 브루 레시피'
       : name === 'kiosk' ? '거치 대시보드 · 지훈의 브루 레시피'
+      : name === 'machine' ? '머신 점검과 청소 · 지훈의 브루 레시피'
       : name === 'live' ? '추출 중 · 지훈의 브루 레시피'
       : name === 'duel' ? '맛 대결 · 지훈의 브루 레시피'
       : name === 'flavor' ? '향미 노트 · 지훈의 브루 레시피'
@@ -1164,7 +1171,7 @@
 
   view.addEventListener('click', async e => {
     mark(e);
-    if (await screens.click(e)) return;
+    if (await screens.click(e) || await machine.click(e)) return;
     const row = e.target.closest('[data-pick]');
     if (row) { pick(row.dataset.pick); return; }
     const filterBtn = e.target.closest('[data-list-filter]');
@@ -1412,7 +1419,7 @@
   });
 
   view.addEventListener('change', async e => {
-    if (screens.change(e)) return;
+    if (screens.change(e) || machine.change(e)) return;
     if (e.target.matches('[data-compare]')) { compareSlug = e.target.value; render(); return; }
     if (e.target.matches('[data-pin-slot]')) {
       const idx = Number(e.target.dataset.pinSlot);
@@ -1468,7 +1475,7 @@
     // 이 홈페이지가 적은 저장값의 이름. 로그인은 바꾸거나 되돌리지 않으니 뺀다.
     ownKeys: () => Object.keys(localStorage).filter(k => k.startsWith('brew-') && k !== 'brew-xbloom-session'),
     // 보관 파일에 담을 것. 로그인 토큰, 예약, 진행 중인 추출은 넣지 않는다.
-    extras: () => ({ recipes: customRecipes, links, brewed, settings: { last, pins, skin } }),
+    extras: () => ({ recipes: customRecipes, links, brewed, settings: { last, pins, skin, care: machine.care() } }),
     restore(raw, empty, versions, replace) {
       if (replace) { customRecipes = []; links = migrate(coreRecipes, null, nowIso()); brewed = {}; }
       const wasEmpty = empty && !customRecipes.length, out = J.mergeExtras({ recipes: customRecipes, links, brewed, versions }, raw, coreRecipes), s = out.settings;
@@ -1478,10 +1485,17 @@
         if (findRecipe(s.last)) { last = s.last; write(LAST, last); }
         if (Array.isArray(s.pins) && s.pins.length === 3 && s.pins.every(findRecipe)) { pins = s.pins; write(PINS_KEY, pins); }
         if (SKINS.includes(s.skin)) applySkin(s.skin);
+        if (s.care) machine.setCare(s.care);
       }
       return out;
     },
     choose(slug) { last = schedSlug = slug; write(LAST, last); }, scheduled: () => Boolean(bleState.schedule),
+  });
+
+  const machine = BrewMachine.create({
+    read, write, esc, notify, render, ble, copyNow, route: parseRoute, running: screens.running, brews: screens.brews, beans: screens.beans, brew: handleBleBrew,
+    current: () => (findRecipe(last) || coreRecipes[0]).slug,
+    env: () => { const m = /OS (\d+[_.]\d+)/.exec(navigator.userAgent); return [BLE.detectEnvironment().isBluefy ? 'Bluefy' : '다른 브라우저', m ? `iOS ${m[1].replace('_', '.')}` : ''].filter(Boolean).join(', '); },
   });
 
   // 새로고침하면 연결과 예약이 함께 사라진다. 조용히 없어지지 않게 알린다.
