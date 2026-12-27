@@ -1,5 +1,6 @@
 // 추출 기록과 내 원두의 계산. 화면도 저장소도 모르는 순수 함수라 Node 테스트에서 그대로 돈다.
-//   원두 bean  { id, name, shop, url, price, grams, left, roast, process, roastedOn, boughtAt, grinds: { 레시피: 분쇄도 } }
+//   원두 bean  { id, name, shop, url, price, grams, left, roast, process, roastedOn, boughtAt, grinds: { 레시피: 분쇄도 }, about, pick }
+//     about { from: 'page' | 'search', origin, notes }  상품 페이지에서 읽은 것    pick { slug, why }  이 원두에 고른 레시피
 //   기록 brew  { id, at, slug, title, tone, beanId, beanName, dose, grind, water, cup, seconds, planned, status, taste, again, trace: [[초, 물, 컵]] }
 (function (root) {
   const DAY = 86400000;
@@ -243,6 +244,7 @@
         const days = Math.round((dayStart(now) - dayStart(Date.parse(mine[0].at))) / DAY);
         if (days === 0) add(-2.5); else if (days >= 7) add(1.2, 'longAgo');
       }
+      if (bean && bean.pick && bean.pick.slug === r.slug) add(last ? 0 : 2.5, 'picked');
       if (r.ice) { if (mon >= 6 && mon <= 9) add(2, 'summer'); else if (mon === 12 || mon <= 2) add(-2); }
       if (hour >= 15 || hour < 4) add(Math.max(0, 16 - r.config.dose) * 0.5, 'late');
       if (bean && bean.left < r.config.dose) score -= 100;
@@ -261,11 +263,29 @@
     return [...table.values()].sort((a, b) => b.win - a.win || a.lose - b.lose);
   }
 
+  // ---- 원두에 맞는 레시피 어림. 옅게 볶을수록 뜨거운 물을 넉넉히, 짙게 볶을수록 덜 뜨거운 물을 적게 쓴다 ----
+  const BREW_AT = { '라이트': [93.5, 16.5], '미디엄-라이트': [92.5, 16], '미디엄': [91, 15.5], '미디엄-다크': [89, 15], '다크': [87, 14.5] };
+  const SOFTER = ['내추럴', '무산소 발효', '디카페인']; // 향과 쓴맛이 쉽게 우러나는 가공은 1°C 낮춘다
+  const FAR = 2.5; // 이보다 온도가 멀면 맞는 레시피가 없다고 본다
+  function heat(r) {
+    const hot = r.config.pourList.filter(p => p.temperature > 0), water = hot.reduce((n, p) => n + p.volume, 0);
+    return water ? hot.reduce((n, p) => n + p.temperature * p.volume, 0) / water : 0;
+  }
+  function fit(bean, recipes, brews) {
+    const [base, ratio] = BREW_AT[bean.roast] || BREW_AT['미디엄'], want = base - (SOFTER.includes(bean.process) ? 1 : 0);
+    const liked = brews.find(b => b.beanId === bean.id && b.taste === 0 && recipes.some(r => r.slug === b.slug));
+    if (liked) return { slug: liked.slug, how: 'liked', want };
+    const near = recipes.filter(r => !r.ice).map(r => ({ slug: r.slug, gap: Math.abs(heat(r) - want), heat: Math.round(heat(r)), cost: Math.abs(heat(r) - want) + 0.4 * Math.abs(r.water / r.config.dose - ratio) }))
+      .sort((a, b) => a.cost - b.cost)[0];
+    return near && near.gap <= FAR ? { slug: near.slug, how: 'near', heat: near.heat, want } : { slug: '', how: 'none', want };
+  }
+
   const num = (v, lo, hi) => Number.isFinite(Number(v)) && v !== '' && v !== null ? clamp(Number(v), lo, hi) : 0;
   const text = (v, n) => String(v === undefined || v === null ? '' : v).trim().slice(0, n);
   const link = v => { try { const u = new URL(String(v)); return u.protocol === 'https:' ? u.href.slice(0, 500) : ''; } catch { return ''; } };
   const isoOr = (v, or) => Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : or;
 
+  const makeAbout = a => a && ['page', 'search'].includes(a.from) ? { from: a.from, origin: text(a.origin, 80), notes: text(a.notes, 120) } : null;
   function makeBean(input, id, at) {
     const grams = num(input.grams, 0, 5000);
     const grinds = {};
@@ -275,6 +295,7 @@
       price: Math.round(num(input.price, 0, 1000000)), grams, left: input.left === undefined ? grams : num(input.left, 0, 5000),
       roast: ROASTS.includes(input.roast) ? input.roast : '라이트', process: PROCESSES.includes(input.process) ? input.process : '워시드',
       roastedOn: fromDate(input.roastedOn) === null ? '' : input.roastedOn, boughtAt: isoOr(input.boughtAt, at), grinds,
+      about: makeAbout(input.about), pick: input.pick && input.pick.slug ? { slug: text(input.pick.slug, 80), why: text(input.pick.why, 300) } : null,
     };
   }
 
@@ -316,6 +337,6 @@
   root.BrewJournal = {
     DAY, ROASTS, PROCESSES, TASTES, tasteLabel, restDays, freshness, pace, supply, cupPrice, rank, favorite, nextGrind,
     overhead, startFor, trim, makeBean, makeBrew, makeDuel, exportText, merge,
-    bagPrompt, parseBag, measure, diagnose, monthOf, month, recommend, standings,
+    fit, makeAbout, bagPrompt, parseBag, measure, diagnose, monthOf, month, recommend, standings,
   };
 })(globalThis);
