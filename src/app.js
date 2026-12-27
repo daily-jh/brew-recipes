@@ -192,11 +192,11 @@
     const href = isCustom(r) ? r.shareUrl : links[r.slug].url;
     return `<a class="btn ${kind}" href="${esc(href)}" target="_blank" rel="noopener">${kind ? 'xBloom에서 열기' : '이전 링크 열기'}</a>`;
   };
-  const next = r => {
-    if (isCustom(r)) return r.shareUrl ? openLink(r) : `<a class="btn subtle" href="#ai">AI로 조정하기</a>`;
-    return linked(r) ? openLink(r)
-      : state(r) === 'saved' ? '<a class="btn main" href="#connect">공유 링크 연결</a>'
-      : `<a class="btn main" href="#account-${r.slug}">${state(r) === 'none' ? '내 계정에 등록' : '계정에서 다시 확인'}</a>`;
+  const next = (r, kind = 'main') => {
+    if (isCustom(r)) return r.shareUrl ? openLink(r, kind) : `<a class="btn subtle" href="#ai">AI로 조정하기</a>`;
+    return linked(r) ? openLink(r, kind)
+      : state(r) === 'saved' ? `<a class="btn ${kind}" href="#connect">공유 링크 연결</a>`
+      : `<a class="btn ${kind}" href="#account-${r.slug}">${state(r) === 'none' ? '내 계정에 등록' : '계정에서 다시 확인'}</a>`;
   };
 
   const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -421,7 +421,7 @@
       sheet.dataset.tone = toneOf(recipe);
       sheet.querySelector('.sheet-body').innerHTML = `<div class="sheet-head"><h2 id="sheet-title"><i class="dot" aria-hidden="true"></i>${esc(recipe.title)}</h2><p class="soft">${esc(recipe.tag)}</p></div>${screens.beanBar(recipe, { pickable: false })}${facts(recipe, false)}${curve(recipe)}
         <div class="btn-row"><button type="button" class="btn main" data-ble-brew="${slug}">지금 추출</button><a class="btn subtle" href="#schedule?recipe=${slug}">예약</a></div>
-        ${next(recipe)}${more('#' + slug, '레시피 자세히 보기')}`;
+        ${next(recipe, 'subtle')}${more('#' + slug, '레시피 자세히 보기')}`;
       openSheet();
     } else {
       const hero = view.querySelector('.hero-card');
@@ -431,17 +431,17 @@
 
   function action(r) {
     if (isCustom(r)) {
-      return `${r.shareUrl ? openLink(r) : ''}<p class="small soft">${r.source === 'ai' ? 'AI 스튜디오에서 생성해 이 기기에 저장한 레시피예요.' : '내 xBloom 계정 또는 공유 링크에서 가져온 레시피예요.'}</p>
+      return `${r.shareUrl ? openLink(r, 'subtle') : ''}<p class="small soft">${r.source === 'ai' ? 'AI 스튜디오에서 생성해 이 기기에 저장한 레시피예요.' : '내 xBloom 계정 또는 공유 링크에서 가져온 레시피예요.'}</p>
         <button type="button" class="link warn" data-delete-custom="${r.slug}">이 레시피 목록에서 삭제</button>`;
     }
     const s = state(r), rec = links[r.slug] || {}, detailText = rec.result && rec.result.detail;
     const how = '<p class="small soft">xBloom에 로그인해 계정에 있는지 먼저 확인하고, 없을 때만 새로 만들어요.</p>';
-    if (s === 'verified') return next(r) + '<p class="small soft">계정에 저장된 값이 이 레시피와 일치해요.</p>';
-    if (s === 'unverified') return next(r) + `<p class="small soft">링크는 연결됐지만 저장된 값은 아직 비교하지 않았어요. <a href="#account-${r.slug}">계정에서 값 확인하기</a></p>`;
-    if (s === 'saved') return next(r) + `<p class="small soft">계정에 값이 맞게 저장됐어요. xBloom 앱의 내 레시피에서 바로 추출할 수 있어요.${detailText ? ' ' + esc(detailText) : ''}</p>`;
-    if (s === 'recheck') return `<p class="warn">연결된 링크가 지금 설정과 같은지 알 수 없어요.${r.original ? ` ${r.original.water}ml 원본 링크일 수 있어요.` : ''}</p>${next(r)}${openLink(r, 'subtle')}${how}`;
-    if (s === 'problem') return `<p class="warn"><b>${LABELS[rec.result.status]}</b>${detailText ? `<br>${esc(detailText)}` : ''}</p>${next(r)}${how}`;
-    return next(r) + how;
+    if (s === 'verified') return next(r, 'subtle') + '<p class="small soft">계정에 저장된 값이 이 레시피와 일치해요.</p>';
+    if (s === 'unverified') return next(r, 'subtle') + `<p class="small soft">링크는 연결됐지만 저장된 값은 아직 비교하지 않았어요. <a href="#account-${r.slug}">계정에서 값 확인하기</a></p>`;
+    if (s === 'saved') return next(r, 'subtle') + `<p class="small soft">계정에 값이 맞게 저장됐어요. xBloom 앱의 내 레시피에서 바로 추출할 수 있어요.${detailText ? ' ' + esc(detailText) : ''}</p>`;
+    if (s === 'recheck') return `<p class="warn">연결된 링크가 지금 설정과 같은지 알 수 없어요.${r.original ? ` ${r.original.water}ml 원본 링크일 수 있어요.` : ''}</p>${next(r, 'subtle')}${openLink(r, 'subtle')}${how}`;
+    if (s === 'problem') return `<p class="warn"><b>${LABELS[rec.result.status]}</b>${detailText ? `<br>${esc(detailText)}` : ''}</p>${next(r, 'subtle')}${how}`;
+    return next(r, 'subtle') + how;
   }
 
   function pours(r) {
@@ -519,7 +519,7 @@
     return `${send ? `<button type="button" class="btn main" data-ask-share="${kind}">캡처 ${files.length}장과 질문 함께 보내기</button>
       <p class="small soft">공유창에서 Claude, ChatGPT, Gemini 중 하나를 고르세요. 질문이 비어 있으면 붙여 넣으세요.</p>` : ''}
       <p class="small soft">${send ? '질문만 보내려면 아래에서 앱을 고르세요. ' : files.length ? '캡처는 AI 화면에서 직접 붙여 주세요. ' : ''}누르면 AI 앱이 열리고 질문이 채워져요. 비어 있으면 붙여 넣으세요. 질문은 늘 함께 복사돼요.</p>
-      <div class="btn-row">${AI.APPS.map((a, i) => `<a class="btn ${i || send ? 'subtle' : 'main'}" href="${a.url}" rel="noopener" data-ask-app="${a.key}" data-ask="${kind}">${a.name}</a>`).join('')}</div>
+      <div class="ai-app-row">${AI.APPS.map(a => `<a class="btn subtle" href="${a.url}" rel="noopener" data-ask-app="${a.key}" data-ask="${kind}">${a.name}</a>`).join('')}</div>
       <div class="btn-row">${navigator.share && !send ? `<button type="button" class="btn subtle" data-ask-share="${kind}">공유로 앱에 보내기</button>` : ''}<button type="button" class="btn subtle" data-ask-copy="${kind}">질문만 복사</button></div>`;
   }
   // 앱으로 넘어가기 전에 끝나야 해서 먼저 바로 끝나는 방식으로 복사한다.
@@ -553,7 +553,7 @@
         <p class="soft">Claude · ChatGPT · Gemini와 원클릭으로 연결해 새 레시피를 만들고, AI 응답이나 xBloom 공유 링크를 대시보드에 바로 가져오세요.</p>
       </div></header>
       <div class="in hub-grid">
-        <div class="seg" role="tablist" aria-label="AI 기능 선택">
+        <div class="seg full" role="tablist" aria-label="AI 기능 선택">
           <button type="button" class="seg-btn" data-ai-tab="create" aria-pressed="${aiTab === 'create'}">원두로 만들기</button>
           <button type="button" class="seg-btn" data-ai-tab="import" aria-pressed="${aiTab === 'import'}">가져오기</button>
           <button type="button" class="seg-btn" data-ai-tab="dialin" aria-pressed="${aiTab === 'dialin'}">맛 조정</button>
@@ -590,10 +590,10 @@
               <p class="small soft">xBloom 앱이나 다른 사람에게 받은 <code>share-h5.xbloom.com/?id=...</code> 주소를 넣으면 서버에서 레시피 상세 값을 바로 불러와 대시보드에 추가합니다.</p>
               <form id="share-import-form" class="form-grid">
                 <div><label for="share-import-url">공유 링크</label><input class="field" id="share-import-url" placeholder="https://share-h5.xbloom.com/?id=..." autocapitalize="off" autocomplete="off"></div>
+                <button type="submit" class="btn main" ${shareImporting ? 'disabled' : ''}>${shareImporting ? '레시피 불러오는 중…' : '공유 레시피 불러오기'}</button>
                 <div class="btn-row">
-                  <button type="submit" class="btn main" ${shareImporting ? 'disabled' : ''}>${shareImporting ? '레시피 불러오는 중…' : '공유 레시피 불러오기'}</button>
-                  <a class="btn subtle" href="#account">내 계정 전체 불러오기 →</a>
-                  <a class="btn subtle" href="#community">커뮤니티에서 찾기</a>
+                  <a class="btn subtle" href="#account">내 계정 불러오기</a>
+                  <a class="btn subtle" href="#community">커뮤니티 찾기</a>
                 </div>
                 <p id="share-import-status" class="small ${shareImportMsg.includes('실패') || shareImportMsg.includes('형식') ? 'warn' : 'soft'}" role="alert">${esc(shareImportMsg)}</p>
               </form>
@@ -692,7 +692,7 @@
           <select id="sched-recipe">${recipes.map(x => `<option value="${x.slug}" ${x.slug === r.slug ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select>${screens.beanBar(r)}</div>
         <div><label for="sched-time">${schedGoal === 'finish' ? '다 내려질 시각' : '시작할 시각'}</label>
           <input class="field sched-time" id="sched-time" type="time" required value="${esc(schedTime)}">
-          <div class="pick" style="margin-top:8px">${quick.map(([v, name]) => `<button type="button" data-sched-quick="${v}">${name}</button>`).join('')}</div></div>
+          <div class="pick grid-4" style="margin-top:8px">${quick.map(([v, name]) => `<button type="button" data-sched-quick="${v}">${name}</button>`).join('')}</div></div>
         <p id="sched-when" class="note">${esc(schedWhen())}</p>
         <details data-sched-more ${schedMore ? 'open' : ''}><summary>반복, 날짜, 완성 시각</summary><div class="form-grid">
           <div class="pick" role="group" aria-label="고른 시각의 뜻">
@@ -765,14 +765,14 @@
           </div>
         </section>`}
 
-        <div class="seg" role="group" aria-label="예약 방식">
+        <div class="seg full" role="group" aria-label="예약 방식">
           <button type="button" class="seg-btn" data-sched-mode="iphone" aria-pressed="${schedMode === 'iphone'}">켜 두고 자동으로</button>
           <button type="button" class="seg-btn" data-sched-mode="shortcut" aria-pressed="${schedMode === 'shortcut'}">꺼 두고 한 번 누르기</button>
         </div>
 
         <div class="hub-2col"><div class="stack">${main}</div>
-          <aside class="stack"><section class="block"><details><summary>최근 실행 기록${bleLog.length ? ` ${bleLog.length}개` : ''}</summary><div class="stack">${log}</div></details></section>
-            ${schedMode === 'bleui' ? '' : '<div class="sub-actions"><button type="button" data-sched-mode="bleui">PC로 예약하기</button></div>'}</aside>
+          <aside class="stack"><section class="block card-details"><details><summary>최근 실행 기록${bleLog.length ? ` ${bleLog.length}개` : ''}</summary><div class="stack">${log}</div></details></section>
+            ${schedMode === 'bleui' ? '' : '<section class="block card-action"><button type="button" class="card-action-btn" data-sched-mode="bleui"><span><strong>PC로 예약하기</strong><small class="soft">bleUI 2.5.0 연동</small></span><span aria-hidden="true">›</span></button></section>'}</aside>
         </div>
       </div>`;
   }
@@ -834,7 +834,7 @@
           <div class="title"><h2>온수 추출</h2><span class="small soft">분쇄 없이 40–95°C</span></div>
           <div>
             <label for="hot-temp">물 온도: <strong id="hot-temp-val">${hotTemp}°C</strong></label>
-            <input id="hot-temp" type="range" min="40" max="95" step="1" value="${hotTemp}" style="width:100%;accent-color:var(--water)">
+            <input id="hot-temp" type="range" min="40" max="95" step="1" value="${hotTemp}" style="width:100%;accent-color:var(--green)">
             <div class="water-presets" style="margin-top:8px">
               ${[75, 85, 90, 93, 95].map(t => `<button type="button" class="preset-btn" data-hot-temp="${t}" aria-pressed="${hotTemp === t}">${t}°C</button>`).join('')}
             </div>
@@ -901,12 +901,12 @@
         <div class="title"><h2>공유 링크로 레시피 바로 가져오기</h2><span class="badge shared">로그인 불필요</span></div>
         <form id="share-import-form" class="nl-bar">
           <input class="field" id="share-import-url" placeholder="https://share-h5.xbloom.com/?id=..." autocapitalize="off" autocomplete="off">
-          <button type="submit" class="btn main sm" ${shareImporting ? 'disabled' : ''}>${shareImporting ? '불러오는 중…' : '바로 가져오기'}</button>
+          <button type="submit" class="btn subtle sm" ${shareImporting ? 'disabled' : ''}>${shareImporting ? '불러오는 중…' : '바로 가져오기'}</button>
         </form>
         <p id="share-import-status" class="small ${shareImportMsg.includes('실패') || shareImportMsg.includes('형식') ? 'warn' : 'soft'}" role="alert">${esc(shareImportMsg)}</p>
       </section>
       <div class="block"><div id="account"></div></div>
-      <p class="small more"><a class="link" href="#connect">Colab 결과나 공유 링크로 연결</a></p>
+      <section class="block card-action"><a class="card-action-btn" href="#connect"><span><strong>Colab 결과나 공유 링크로 연결</strong><small class="soft">로그인 없이 JSON 결과 파일 · 공유 링크 등록</small></span><span aria-hidden="true">›</span></a></section>
     </div>`;
 
   function save(result) { links = importText(coreRecipes, links, JSON.stringify(result), nowIso()).store; write(KEY, links); }
