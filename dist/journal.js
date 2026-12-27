@@ -448,7 +448,7 @@
     for (const p of samples) { const s = Math.round(p.at / 1000); if (!trace.length || s >= trace.at(-1)[0] + gap) trace.push([s, one(p.water), one(p.cup)]); }
     const end = Number.isFinite(x.endedAt) ? Math.round((x.endedAt - x.startedAt) / 1000) : 0;
     return makeBrew({
-      id: `xbrw-${text(x.id, 35)}`, at: new Date(x.startedAt).toISOString(), slug: r ? r.slug : 'xbrw', title: r ? r.title : text(x.recipeName, 80) || 'XBRW++ 추출', tone: r ? r.tone : '',
+      id: `xbrw-${text(x.id, 35).replace(/[^\w-]/g, '_')}`, at: new Date(x.startedAt).toISOString(), slug: r ? r.slug : 'xbrw', title: r ? r.title : text(x.recipeName, 80) || 'XBRW++ 추출', tone: r ? r.tone : '',
       beanId: bean ? bean.id : '', beanName: bean ? bean.name : '', dose, grind, water: Math.round(ratio && dose ? ratio * dose : r ? r.water : poured), cup: num(x.cupTotal, 0, 2000) || null, seconds: end,
       planned: 0, // 그 앱의 끝은 우리 계획 시간과 재는 법이 달라 완성 시각 계산에 넣지 않는다
       status: { done: 'done', endedOnMachine: 'done', cancelled: 'stopped', failed: 'stopped' }[x.outcome] || 'lost', taste: null, trace: trace.length ? trace : null,
