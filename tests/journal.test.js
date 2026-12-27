@@ -204,3 +204,17 @@ test('일주일 넘게 보관하지 않고 새 기록이 있을 때만 알린다
   assert.equal(J.backupDue(data, { at: NOW - 0.5 * D }, NOW), false);
   assert.equal(J.backupDue(data, { seen: NOW - 2 * D }, NOW), false);
 });
+
+test('백업을 열어 보면 만든 때와 개수를 알려 주고, 다른 파일은 받지 않는다', () => {
+  const extras = { recipes: [custom()], links: {}, brewed: {}, settings: {} }, shots = [{ id: 's1', beanId: 'b', at: 1, url: 'x' }];
+  const info = J.readBackup(J.exportText({ beans: [], brews: [brew({ at: iso(1) })], duels: [], at: iso(0), extras, shots }));
+  assert.deepEqual({ ...info, shots: info.shots.length }, { at: iso(0), beans: 0, brews: 1, recipes: 1, duels: 0, shots: 1 });
+  assert.equal(J.readBackup('{"format":"jh-brew-journal","beans":[],"brews":[]}').at, '', '예전 형식');
+  for (const bad of ['', '{', '{}', '[]', 'null', '{"format":"jh-brew-journal"}']) assert.throws(() => J.readBackup(bad));
+});
+
+test('화면에 들어갈 수 없는 id의 원두와 기록은 받지 않는다', () => {
+  const raw = JSON.stringify({ format: 'jh-brew-journal', beans: [{ id: '"><img src=x>', name: '나쁜 봉투', grams: 200 }], brews: [{ ...brew({ at: iso(1) }), id: "x' onclick" }] });
+  const out = J.merge({ beans: [], brews: [], duels: [] }, raw, iso(0));
+  assert.equal(out.addedBeans + out.addedBrews, 0);
+});

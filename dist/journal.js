@@ -328,7 +328,16 @@
   const exportText = data => JSON.stringify({
     format: 'jh-brew-journal', version: 1, beans: data.beans, brews: data.brews, duels: data.duels || [],
     ...(data.extras ? { savedAt: data.at, recipes: data.extras.recipes, links: data.extras.links, brewed: data.extras.brewed, settings: data.extras.settings } : {}),
+    ...(data.shots ? { shots: data.shots } : {}),
   });
+  // 백업 파일을 열어 본다. 되돌리기 전에 무엇이 들었는지 보여 주려고 아무것도 바꾸지 않는다.
+  function readBackup(raw) {
+    let input;
+    try { input = JSON.parse(String(raw).trim()); } catch { throw new Error('기록을 읽지 못했어요. 파일이 잘렸거나, 글을 처음부터 끝까지 복사하지 않았을 수 있어요.'); }
+    if (!input || input.format !== 'jh-brew-journal' || !Array.isArray(input.beans) || !Array.isArray(input.brews)) throw new Error('브루 기록 형식이 아니에요. 기록 화면에서 보관한 파일이나 복사한 글을 넣어 주세요.');
+    const count = v => Array.isArray(v) ? v.length : 0;
+    return { at: isoOr(input.savedAt, ''), beans: count(input.beans), brews: count(input.brews), recipes: count(input.recipes), duels: count(input.duels), shots: Array.isArray(input.shots) ? input.shots : [] };
+  }
 
   // 파일에서 온 레시피. 숫자는 고치지 않고, 화면이나 머신이 다룰 수 없는 값이 있으면 통째로 버린다.
   const SLUG = /^[\w가-힣-]{1,80}$/;
@@ -380,12 +389,11 @@
     return now - Math.max(at, Number(state.seen) || 0, Math.min(...times)) > 7 * DAY;
   }
   function merge(data, raw, at) {
-    let input;
-    try { input = JSON.parse(String(raw).trim()); } catch { throw new Error('기록을 읽지 못했어요. 처음부터 끝까지 복사했는지 확인해 주세요.'); }
-    if (!input || input.format !== 'jh-brew-journal' || !Array.isArray(input.beans) || !Array.isArray(input.brews)) throw new Error('브루 기록 형식이 아니에요. 기록 화면에서 보관한 파일이나 복사한 글을 넣어 주세요.');
+    readBackup(raw);
+    const input = JSON.parse(String(raw).trim()), ID = /^[\w-]{1,40}$/; // id는 화면의 속성에 그대로 들어간다
     const knownBeans = new Set(data.beans.map(b => b.id)), knownBrews = new Set(data.brews.map(b => b.id));
-    const newBeans = input.beans.filter(b => b && b.id && b.name && !knownBeans.has(b.id)).map(b => makeBean(b, b.id, at));
-    const newBrews = input.brews.filter(b => b && b.id && b.slug && !knownBrews.has(b.id)).map(makeBrew);
+    const newBeans = input.beans.filter(b => b && ID.test(b.id) && b.name && !knownBeans.has(b.id)).map(b => makeBean(b, b.id, at));
+    const newBrews = input.brews.filter(b => b && ID.test(b.id) && b.slug && !knownBrews.has(b.id)).map(makeBrew);
     // 이미 있는 봉투에 저쪽 기기의 잔이 더해지면 그만큼 남은 양도 준다.
     const beans = data.beans.map(b => ({ ...b, left: Math.max(0, Math.round((b.left - newBrews.filter(x => x.beanId === b.id).reduce((n, x) => n + x.dose, 0)) * 10) / 10) }));
     const had = data.duels || [], newDuels = (Array.isArray(input.duels) ? input.duels : []).filter(d => d && d.id && d.a && d.b && !had.some(x => x.id === d.id)).map(d => makeDuel(d, at));
@@ -398,7 +406,7 @@
 
   root.BrewJournal = {
     DAY, ROASTS, PROCESSES, TASTES, tasteLabel, restDays, freshness, pace, supply, cupPrice, rank, favorite, nextGrind,
-    overhead, startFor, trim, makeBean, makeBrew, makeDuel, makeRecipe, exportText, merge, mergeExtras, backupDue,
+    overhead, startFor, trim, makeBean, makeBrew, makeDuel, makeRecipe, exportText, readBackup, merge, mergeExtras, backupDue,
     fit, makeAbout, mergeAbout, bagPrompt, parseBag, measure, diagnose, monthOf, month, recommend, standings,
   };
 })(globalThis);

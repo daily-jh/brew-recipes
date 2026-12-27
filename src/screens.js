@@ -2,7 +2,7 @@
 // app.js 가 BrewScreens.create(ctx)로 만들고, 화면을 그릴 때와 눌렀을 때 불러 준다.
 (function (root) {
   const J = root.BrewJournal, L = root.BrewLive, AI = root.BrewAI, S = root.BrewShots, G = root.BrewGrind, F = root.BrewFlavor;
-  const BEANS = 'brew-beans', BREWS = 'brew-journal', PREFS = 'brew-bean-prefs', PENDING = 'brew-pending-buy', DRAFT = 'brew-live', DUELS = 'brew-duels', DUEL = 'brew-duel', READING = 'brew-reading', GRINDS = 'brew-grinds', BACKUP = 'brew-backup';
+  const BEANS = 'brew-beans', BREWS = 'brew-journal', PREFS = 'brew-bean-prefs', PENDING = 'brew-pending-buy', DRAFT = 'brew-live', DUELS = 'brew-duels', DUEL = 'brew-duel', READING = 'brew-reading', GRINDS = 'brew-grinds', BACKUP = 'brew-backup', UNDO = 'brew-undo';
   const SAVER = '브루 보관'; // 아이폰 단축어 이름. 화면의 안내와 같아야 한다
   const naver = q => `https://search.naver.com/search.naver?query=${encodeURIComponent(q)}`;
   const won = n => `${n.toLocaleString('ko-KR')}원`;
@@ -401,39 +401,87 @@
     }
 
     // ---- 보관과 되돌리기 ----
-    const backupText = () => J.exportText({ beans, brews, duels, at: nowIso(), extras: { ...ctx.extras(), grinds: ownGrinds, settings: { ...ctx.extras().settings, ship: prefs.ship, active: prefs.active } } });
+    const backupText = shots => J.exportText({ beans, brews, duels, at: nowIso(), shots, extras: { ...ctx.extras(), grinds: ownGrinds, settings: { ...ctx.extras().settings, ship: prefs.ship, active: prefs.active } } });
+    const ownShots = () => S.every().filter(s => beanOf(s.beanId));
+    // 아이폰의 앱 안 브라우저는 내려받기가 안 되어 공유창으로 저장한다. 안드로이드와 컴퓨터는 바로 내려받는다.
+    const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    const backupFile = () => new File([backupText(ownShots())], `brew-${new Date().toLocaleDateString('sv')}.txt`, { type: 'text/plain' });
+    const canSend = Boolean(navigator.canShare && navigator.canShare({ files: [new File(['1'], 'brew.txt', { type: 'text/plain' })] }));
+    let incoming = null; // 고른 백업 파일 { raw, info }. 누르기 전에는 아무것도 바꾸지 않는다
+    const infoText = i => [`원두 ${i.beans}개`, `기록 ${i.brews}개`, `가져온 레시피 ${i.recipes}개`, `캡처 ${i.shots}장`].join(', ');
+    function incomingBox() {
+      if (!incoming) return '';
+      const { info } = incoming, has = beans.length || brews.length;
+      return `<div class="ask stack" id="incoming" role="status"><p><strong>${info.at ? `${esc(when(info.at))}에 만든 백업이에요` : '백업을 읽었어요'}</strong></p><p class="small">${infoText({ ...info, shots: info.shots.length })}</p>
+        <button type="button" class="btn main" data-restore="add">${has ? '없는 것만 더하기' : '이 브라우저로 가져오기'}</button>
+        ${has ? `<p class="small soft">지금 있는 원두와 기록은 그대로 두고, 여기에 없는 것만 더해요.</p>
+        <button type="button" class="btn" data-restore="replace">백업 내용으로 통째로 바꾸기</button><p class="small soft">지금 여기 있는 원두 ${beans.length}개와 기록 ${brews.length}개 대신 백업 내용을 써요. 바꾼 뒤에도 바로 되돌릴 수 있어요.</p>` : ''}
+        <button type="button" class="link small" data-restore="cancel">그만두기</button></div>`;
+    }
     function backupBox() {
-      return `<section class="block stack" id="backup"><h2>기록 보관</h2>
+      const undo = read(UNDO), n = ownShots().length;
+      return `<section class="block stack" id="backup"><h2>전체 백업</h2>
         <p>${backup.at ? `${esc(when(new Date(backup.at).toISOString()))}에 보관했어요.` : '아직 보관한 적이 없어요.'}</p>
-        <p class="small soft">원두, 추출 기록, 내 레시피와 설정은 이 브라우저에만 있어요. 브라우저 기록을 지우면 함께 사라져요. 상품 캡처 사진은 보관 파일에 담지 않아요.</p>
-        ${backup.asked ? `<div class="ask" role="status"><p><strong>파일 앱에 저장됐나요?</strong></p><div class="btn-row"><button type="button" class="btn main sm" data-backup-done="yes">네, 저장됐어요</button><button type="button" class="btn subtle sm" data-backup-done="no">아니요</button></div></div>` : ''}
-        <div class="btn-row"><a class="btn ${backup.asked ? 'subtle' : 'main'}" href="shortcuts://run-shortcut?name=${encodeURIComponent(SAVER)}&input=clipboard" data-backup-icloud>iCloud에 보관하기</a><button type="button" class="btn subtle" data-backup-file>파일로 저장</button></div>
-        <details><summary>iCloud 보관 단축어 만들기 (처음 한 번)</summary><div class="stack"><ol class="stack small">
+        <p class="small soft">지금 ${infoText({ beans: beans.length, brews: brews.length, recipes: ctx.extras().recipes.length, shots: n })}과 설정이 이 브라우저에만 있어요. 브라우저 기록을 지우면 함께 사라져요. xBloom 로그인은 백업에 담지 않아요.</p>
+        ${backup.asked ? `<div class="ask" role="status"><p><strong>백업 파일이 저장됐나요?</strong></p><div class="btn-row"><button type="button" class="btn main sm" data-backup-done="yes">네, 저장됐어요</button><button type="button" class="btn subtle sm" data-backup-done="no">아니요</button></div></div>` : ''}
+        <div class="btn-row"><button type="button" class="btn ${backup.asked ? 'subtle' : 'main'}" data-backup-file>전체 백업 파일 저장</button>${canSend && !iphone ? '<button type="button" class="btn subtle" data-backup-send>다른 앱으로 보내기</button>' : ''}</div>
+        <p class="small soft">${iphone ? '공유창에서 ‘파일에 저장’을 고르면 iCloud Drive에 둘 수 있고, 카카오톡이나 메일로 다른 기기에 보낼 수도 있어요.' : '받은 파일을 드라이브나 메일로 옮기면 다른 기기에서도 읽을 수 있어요.'}</p>
+        <h3>백업 읽기</h3><p class="small soft">아이폰, 안드로이드, 컴퓨터 어디서든 이 홈페이지를 열고 백업 파일을 고르세요. Safari와 Bluefy도 저장 공간이 따로라서 이렇게 옮겨요.</p>
+        <label for="journal-file">백업 파일</label><input type="file" id="journal-file">
+        <p id="journal-err" class="warn" role="alert"></p>${incomingBox()}
+        ${undo ? `<div class="ask"><p class="small">${esc(when(undo.at))}에 백업 내용으로 바꿨어요. 되돌리면 그 뒤에 남긴 기록은 사라져요.</p><button type="button" class="btn subtle sm" data-restore="undo">바꾸기 전으로 되돌리기</button></div>` : ''}
+        <details><summary>글로 복사해서 옮기기</summary><div class="stack"><p class="small soft">파일을 주고받기 어려울 때 써요. 상품 캡처는 빠져요.</p>
+          <button type="button" class="btn subtle" data-journal-copy>모두 복사</button>
+          <label for="journal-in">복사한 기록</label><textarea id="journal-in" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+          <button type="button" class="btn" data-journal-merge>읽기</button></div></details>
+        ${iphone ? `<details><summary>단축어로 iCloud에 한 번에 보관하기</summary><div class="stack"><p class="small soft">단축어를 처음 한 번 만들어 두면 누를 때마다 iCloud Drive에 저장돼요. 상품 캡처는 빠져요.</p>
+          <a class="btn" href="shortcuts://run-shortcut?name=${encodeURIComponent(SAVER)}&input=clipboard" data-backup-icloud>iCloud에 보관하기</a><ol class="stack small">
           <li>1. 단축어 앱에서 +를 누르고 이름을 <strong>${SAVER}</strong>으로 바꿔요.</li>
           <li>2. ‘클립보드 가져오기’ 동작을 넣어요.</li>
           <li>3. ‘이름 설정’ 동작을 넣고 이름 칸에 변수 ‘현재 날짜’를 골라요.</li>
           <li>4. ‘파일 저장’ 동작을 넣고 ‘저장할 위치 묻기’를 끈 뒤 iCloud Drive 폴더를 골라요.</li></ol>
-          <p class="small soft">단축어 없이 쓰려면 ‘파일로 저장’을 누르고 ‘파일에 저장’을 고르세요.</p>
-          <button type="button" class="btn subtle" data-copy-text="${SAVER}">단축어 이름 복사</button></div></details>
-        <details><summary>되돌리기와 다른 브라우저로 옮기기</summary><div class="stack"><p class="small soft">보관한 파일을 고르면 없는 것만 더해요. 지금 있는 기록과 레시피는 지우거나 바꾸지 않아요. Safari와 Bluefy는 저장 공간이 따로라서, 옮길 때도 이렇게 해요.</p>
-          <label for="journal-file">보관한 파일</label><input type="file" id="journal-file">
-          <button type="button" class="btn subtle" data-journal-copy>모두 복사</button>
-          <label for="journal-in">복사한 기록</label><textarea id="journal-in" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea><p id="journal-err" class="warn" role="alert"></p>
-          <button type="button" class="btn" data-journal-merge>여기에 합치기</button></div></details></section>`;
+          <button type="button" class="btn subtle" data-copy-text="${SAVER}">단축어 이름 복사</button></div></details>` : ''}</section>`;
     }
-    function restore(raw) {
-      const err = document.getElementById('journal-err');
-      try {
-        const empty = !beans.length && !brews.length, out = J.merge({ beans, brews, duels }, raw, nowIso()), more = ctx.restore(raw, empty);
-        beans = out.beans; brews = out.brews; duels = out.duels; write(DUELS, duels); save();
-        ownGrinds = { ...more.grinds, ...ownGrinds }; write(GRINDS, ownGrinds);
-        const s = more.settings; // 설정은 아직 아무 기록도 없는 브라우저에서만 옮긴다
-        if (empty && [1, 2, 3, 4, 5, 7].includes(s.ship)) setPrefs({ ship: s.ship });
-        if (empty && beanOf(s.active)) setPrefs({ active: s.active });
-        if (!activeBean()) useNewest();
-        render();
-        notify(`원두 ${out.addedBeans}개, 기록 ${out.addedBrews}개, 레시피 ${more.addedRecipes}개를 더했어요${more.skipped ? `. 읽지 못한 레시피 ${more.skipped}개는 뺐어요` : ''}`);
-      } catch (e) { err.textContent = e.message; err.closest('details').open = true; }
+    // 파일이나 붙여 넣은 글을 읽어 내용만 보여 준다.
+    function openBackup(raw) {
+      try { incoming = { raw, info: J.readBackup(raw) }; render(); document.getElementById('incoming').scrollIntoView({ block: 'center' }); }
+      catch (e) { incoming = null; document.getElementById('incoming')?.remove(); document.getElementById('journal-err').textContent = e.message; }
+    }
+    // 바꾸기 전의 저장값을 글자 그대로 남긴다. 로그인 토큰은 건드리지 않으니 담지 않는다. 캡처는 지우지 않아 되돌릴 것이 없다.
+    const ownKeys = () => ctx.ownKeys().filter(k => k !== UNDO);
+    function saveUndo() {
+      write(UNDO, null);
+      const at = nowIso();
+      write(UNDO, { at, data: Object.fromEntries(ownKeys().map(k => [k, localStorage.getItem(k)])) });
+      return (read(UNDO) || {}).at === at;
+    }
+    function undoRestore() {
+      const undo = read(UNDO);
+      if (!undo || !undo.data) return;
+      for (const k of ownKeys()) localStorage.removeItem(k);
+      for (const [k, v] of Object.entries(undo.data)) if (v !== null) localStorage.setItem(k, v);
+      localStorage.removeItem(UNDO); location.reload();
+    }
+    async function restore(replace) {
+      const { raw, info } = incoming;
+      if (replace && !saveUndo()) { notify('되돌릴 자리를 만들지 못해 바꾸지 않았어요. 저장 공간을 확인해 주세요'); return; }
+      if (replace) {
+        beans = []; brews = []; duels = []; ownGrinds = {}; revealed = null; form = null; dial = null; openBrew = '';
+        setDuel(null); setReading(''); write(PENDING, null); setPrefs({ active: '' });
+      }
+      const empty = !beans.length && !brews.length, out = J.merge({ beans, brews, duels }, raw, nowIso()), more = ctx.restore(raw, empty, replace);
+      beans = out.beans; brews = out.brews; duels = out.duels; write(DUELS, duels); save();
+      ownGrinds = { ...more.grinds, ...ownGrinds }; write(GRINDS, ownGrinds);
+      const s = more.settings; // 설정은 아직 아무 기록도 없는 브라우저이거나 통째로 바꿀 때만 옮긴다
+      if (empty && [1, 2, 3, 4, 5, 7].includes(s.ship)) setPrefs({ ship: s.ship });
+      if (empty && beanOf(s.active)) setPrefs({ active: s.active });
+      if (!activeBean()) useNewest();
+      incoming = null;
+      const kept = (read(BREWS) || []).length === brews.length && (read(BEANS) || []).length === beans.length;
+      const shots = await S.take(info.shots, beans.map(b => b.id));
+      render();
+      notify(!kept ? '이 브라우저의 저장 공간이 모자라 다 저장하지 못했어요. 화면을 닫으면 사라질 수 있어요'
+        : `원두 ${out.addedBeans}개, 기록 ${out.addedBrews}개, 레시피 ${more.addedRecipes}개, 캡처 ${shots.added}장을 ${replace ? '가져와 바꿨어요' : '더했어요'}${more.skipped ? `. 읽지 못한 레시피 ${more.skipped}개는 뺐어요` : ''}${shots.failed ? `. 캡처 ${shots.failed}장은 저장하지 못했어요` : ''}`);
     }
 
     function journalPage() {
@@ -522,7 +570,7 @@
       render();
       notify(r.failed ? `캡처 ${r.failed}장을 저장하지 못했어요. 저장 공간과 파일을 확인해 주세요` : `캡처 ${r.added}장을 저장했어요${r.over ? `. 원두마다 ${S.LIMIT}장까지라 ${r.over}장은 뺐어요` : ''}`);
     }
-    S.load().then(n => { if (n && ctx.route().name === 'beans' && !form) render(); }).catch(() => {});
+    S.load().then(n => { if (n && ['beans', 'journal'].includes(ctx.route().name) && !form) render(); }).catch(() => {});
 
     const spec = r => `원두 ${r.config.dose}g, 물 ${r.water}ml, 분쇄도 ${r.config.grinderSize}, ${r.config.pourList.length}번 나눠 붓기`;
     function readBox() {
@@ -712,7 +760,7 @@
         notify(await ctx.copyNow(backupText()) ? `원두 ${beans.length}개, 기록 ${brews.length}개와 내 레시피를 복사했어요` : '브라우저가 복사를 막았어요. 주소창 옆 설정에서 허용해 주세요'); return true;
       }
       if (hit('[data-journal-merge]')) {
-        restore(document.getElementById('journal-in').value); return true;
+        openBackup(document.getElementById('journal-in').value); return true;
       }
       if (hit('[data-backup-icloud]')) {
         // 앱을 떠나면 머신 연결이 끊길 수 있다. 내리는 중이거나 예약이 걸려 있으면 열지 않는다.
@@ -722,18 +770,25 @@
         if (!await copied) notify('복사가 막혔어요. ‘파일로 저장’을 눌러 주세요');
         return true;
       }
-      if (hit('[data-backup-file]')) {
-        const file = new File([backupText()], `brew-${new Date().toLocaleDateString('sv')}.txt`, { type: 'text/plain' }), at = Date.now();
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-          try { await navigator.share({ files: [file] }); setBackup({ asked: at }); render(); } catch (err) { if (err.name !== 'AbortError') notify('저장 화면을 열지 못했어요. ‘모두 복사’를 써 주세요'); }
+      if (hit('[data-backup-file],[data-backup-send]')) {
+        const file = backupFile(), at = Date.now();
+        if (canSend && (iphone || hit('[data-backup-send]'))) {
+          try { await navigator.share({ files: [file] }); setBackup({ asked: at }); render(); } catch (err) { if (err.name !== 'AbortError') notify('공유창을 열지 못했어요. ‘글로 복사해서 옮기기’를 써 주세요'); }
           return true;
         }
         const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
         setBackup({ asked: at }); render(); return true;
       }
+      if ((b = hit('[data-restore]'))) {
+        const how = b.dataset.restore;
+        if (how === 'cancel') { incoming = null; render(); return true; }
+        if (running() || ble.getState().schedule) { notify('추출이나 예약이 끝난 뒤에 해 주세요'); return true; }
+        if (how === 'undo') undoRestore(); else if (incoming) { b.disabled = true; await restore(how === 'replace'); }
+        return true;
+      }
       if ((b = hit('[data-backup-done]'))) {
         const yes = b.dataset.backupDone === 'yes';
-        setBackup(yes ? { at: backup.asked, asked: 0 } : { asked: 0 }); render(); notify(yes ? '보관한 날을 적어 두었어요' : '아래 안내대로 단축어를 확인하거나 ‘파일로 저장’을 눌러 주세요'); return true;
+        setBackup(yes ? { at: backup.asked, asked: 0 } : { asked: 0 }); render(); notify(yes ? '보관한 날을 적어 두었어요' : '‘전체 백업 파일 저장’을 다시 눌러 주세요'); return true;
       }
       if ((b = hit('[data-use-bean]'))) { setPrefs({ active: b.dataset.useBean }); notify(`${josa(beanOf(b.dataset.useBean).name, '으로', '로')} 바꿨어요`); render(); return true; }
       if ((b = hit('[data-bean-form]'))) { openForm(beanOf(b.dataset.beanForm) || {}); return true; }
@@ -807,7 +862,7 @@
       if (e.target.id === 'flavor-bean') { tasting = e.target.value; render(); return true; }
       if (e.target.id === 'other-key') { other = { key: e.target.value, value: '' }; render(); return true; }
       if (e.target.dataset.shotAdd) { addShots(e.target); return true; }
-      if (e.target.id === 'journal-file') { const f = e.target.files[0]; if (f) f.text().then(restore, () => notify('파일을 읽지 못했어요')); return true; }
+      if (e.target.id === 'journal-file') { const f = e.target.files[0]; if (f) f.text().then(openBackup, () => notify('파일을 읽지 못했어요')); return true; }
       if (e.target.id === 'ship-days') { setPrefs({ ship: Number(e.target.value) }); render(); return true; } return false;
     }
 

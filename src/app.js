@@ -1440,9 +1440,12 @@
   const screens = BrewScreens.create({
     read, write, esc, clock, notify, render, findRecipe, toneOf, total, addLog, ble, route: parseRoute, recipes: allRecipes, brew: handleBleBrew,
     addRecipe: upsertCustomRecipes, askButtons, copyNow,
+    // 이 홈페이지가 적은 저장값의 이름. 로그인은 바꾸거나 되돌리지 않으니 뺀다.
+    ownKeys: () => Object.keys(localStorage).filter(k => k.startsWith('brew-') && k !== 'brew-xbloom-session'),
     // 보관 파일에 담을 것. 로그인 토큰, 예약, 진행 중인 추출은 넣지 않는다.
     extras: () => ({ recipes: customRecipes, links, brewed, settings: { last, pins, skin } }),
-    restore(raw, empty) {
+    restore(raw, empty, replace) {
+      if (replace) { customRecipes = []; links = migrate(coreRecipes, null, nowIso()); brewed = {}; }
       const wasEmpty = empty && !customRecipes.length, out = J.mergeExtras({ recipes: customRecipes, links, brewed }, raw, coreRecipes), s = out.settings;
       customRecipes = out.recipes; write(CUSTOM_KEY, customRecipes);
       links = out.links; write(KEY, links); brewed = out.brewed; write(BREWED, brewed);
