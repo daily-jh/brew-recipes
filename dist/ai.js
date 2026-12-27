@@ -81,18 +81,25 @@
   }
 
   // 상품 페이지를 읽고, 있는 레시피에서 고르거나 새로 만들게 한다. 답은 parseBeanAnswer 가 읽는다.
+  // 네이버 쇼핑은 AI가 열면 로그인 화면으로 넘긴다. 사람이 보는 화면을 캡처해 붙여야 읽을 수 있다.
+  function needsPhoto(url) {
+    try { return /(^|\.)naver\.(com|me)$/i.test(new URL(url).hostname); } catch { return false; }
+  }
+
   // 링크에 실어 보내므로 짧게 쓴다.
-  function buildReadPrompt(bean, recipes) {
+  function buildReadPrompt(bean, recipes, attached = false) {
+    const closed = needsPhoto(bean.url), photo = closed || attached;
     const lines = recipes.map(r => {
       const c = r.config;
       return `- ${r.slug}: ${r.title}${r.ice ? `, 얼음 ${r.ice}g` : ''}, 원두 ${c.dose}g, 분쇄도 ${c.grinderSize}, ${c.rpm}rpm, ${c.pourList.map(p => `${p.volume}ml/${p.temperature}°C/${p.pausing}초`).join(' ')}`;
     });
     return [
-      '커피 원두 상품 페이지를 열어 읽고 xBloom Studio(자동 푸어오버 머신) 레시피를 골라 줘.',
+      `커피 원두 ${photo ? '상품 화면 캡처를 붙였어. 읽고' : '상품 페이지를 열어 읽고'} xBloom Studio(자동 푸어오버 머신) 레시피를 골라 줘.`,
       `원두: ${bean.name} / ${bean.shop || '판매처 모름'} / ${bean.roast}, ${bean.process} (페이지와 다르면 페이지가 맞음)`,
       `주소: ${bean.url || '없음'}`,
       '',
-      '1. 주소가 안 열리면 이름으로 검색해. 모르는 값은 빈칸으로 두고 짐작하지 마. from은 페이지를 읽었으면 page, 검색이면 search, 둘 다 아니면 none.',
+      `1. ${closed ? '이 주소는 AI가 열 수 없으니 캡처를 읽어. 캡처가 없으면' : '붙인 캡처가 있으면 먼저 읽어. 주소가 안 열리면'} 이름으로 검색해. 모르는 값은 빈칸으로 두고 짐작하지 마. from은 캡처를 읽었으면 photo, 페이지면 page, 검색이면 search, 다 아니면 none.`,
+      '   아무것도 못 읽어도 되묻지 말고, 위에 적힌 배전도와 가공만으로 골라서 끝까지 답해.',
       '2. 내 레시피 중 맞는 게 있으면(분쇄도만 바꿔도 됨) pick.recipe에 콜론 앞 이름, pick.grind에 분쇄도, recipe는 null.',
       '3. 없을 때만 pick.recipe를 비우고 recipe를 새로 만들어.',
       '4. pick.why는 고른 까닭을 쉬운 한국어 두 문장으로.',
@@ -122,7 +129,7 @@
   function parseBeanAnswer(raw, recipes, check = () => {}) {
     const data = extractJsonBlock(raw), pick = data.pick && typeof data.pick === 'object' ? data.pick : {};
     const why = String(pick.why || '').trim().slice(0, 300), grind = Math.round(clamp(pick.grind, 0, 80, 0));
-    const from = ['page', 'search'].includes(data.from) ? data.from : 'none', bean = data.bean && typeof data.bean === 'object' ? data.bean : {};
+    const from = ['page', 'photo', 'search'].includes(data.from) ? data.from : 'none', bean = data.bean && typeof data.bean === 'object' ? data.bean : {};
     const known = recipes.find(r => r.slug === String(pick.recipe || '').trim());
     if (known) return { from, bean, why, slug: known.slug, grind: grind && grind !== known.config.grinderSize ? grind : 0, recipe: null };
     if (!data.recipe || typeof data.recipe !== 'object') throw new Error('답에 고른 레시피도 새 레시피도 없어요. AI에 다시 요청해 주세요.');
@@ -349,6 +356,7 @@
     CLAUDE_ARTIFACT,
     TASTES,
     buildBeanPrompt,
+    needsPhoto,
     buildReadPrompt,
     APPS,
     askLink,

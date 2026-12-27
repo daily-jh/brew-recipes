@@ -1,7 +1,7 @@
 // 실시간 추출(#live), 추출 기록(#journal), 원두(#beans) 화면과 그 저장값.
 // app.js 가 BrewScreens.create(ctx)로 만들고, 화면을 그릴 때와 눌렀을 때 불러 준다.
 (function (root) {
-  const J = root.BrewJournal, L = root.BrewLive, AI = root.BrewAI, C = root.BrewCommunity;
+  const J = root.BrewJournal, L = root.BrewLive, AI = root.BrewAI, S = root.BrewShots, C = root.BrewCommunity;
   const BEANS = 'brew-beans', BREWS = 'brew-journal', PREFS = 'brew-bean-prefs', PENDING = 'brew-pending-buy', DRAFT = 'brew-live', DUELS = 'brew-duels', DUEL = 'brew-duel', READING = 'brew-reading', BACKUP = 'brew-backup', VERSIONS = 'brew-versions';
   const SAVER = '브루 보관'; // 아이폰 단축어 이름. 화면의 안내와 같아야 한다
   const naver = q => `https://search.naver.com/search.naver?query=${encodeURIComponent(q)}`;
@@ -24,7 +24,7 @@
     let beans = list(BEANS).filter(b => b && b.id), brews = list(BREWS).filter(b => b && b.id);
     let prefs = { active: '', ship: 3, ...(read(PREFS) || {}) };
     let live = null, form = null, openBrew = '', shopQuery = '', find = null, monthKey = '', bagText = '';
-    let reading = read(READING) || '', answer = null, readText = ''; // 레시피를 고르는 중인 원두와 AI가 준 답
+    let reading = read(READING) || '', answer = null, readText = '', openShot = ''; // 레시피를 고르는 중인 원두와 AI가 준 답
     let duels = list(DUELS), duel = read(DUEL), revealed = null;
 
     let versions = J.mergeVersions({}, read(VERSIONS), nowIso());
@@ -409,7 +409,7 @@
     function backupBox() {
       return `<section class="block stack" id="backup"><h2>기록 보관</h2>
         <p>${backup.at ? `${esc(when(new Date(backup.at).toISOString()))}에 보관했어요.` : '아직 보관한 적이 없어요.'}</p>
-        <p class="small soft">원두, 추출 기록, 내 레시피와 설정은 이 브라우저에만 있어요. 브라우저 기록을 지우면 함께 사라져요.</p>
+        <p class="small soft">원두, 추출 기록, 내 레시피와 설정은 이 브라우저에만 있어요. 브라우저 기록을 지우면 함께 사라져요. 상품 캡처 사진은 보관 파일에 담지 않아요.</p>
         ${backup.asked ? `<div class="ask" role="status"><p><strong>파일 앱에 저장됐나요?</strong></p><div class="btn-row"><button type="button" class="btn main sm" data-backup-done="yes">네, 저장됐어요</button><button type="button" class="btn subtle sm" data-backup-done="no">아니요</button></div></div>` : ''}
         <div class="btn-row"><a class="btn ${backup.asked ? 'subtle' : 'main'}" href="shortcuts://run-shortcut?name=${encodeURIComponent(SAVER)}&input=clipboard" data-backup-icloud>iCloud에 보관하기</a><button type="button" class="btn subtle" data-backup-file>파일로 저장</button></div>
         <details><summary>iCloud 보관 단축어 만들기 (처음 한 번)</summary><div class="stack"><ol class="stack small">
@@ -474,6 +474,7 @@
         ${b.about && b.about.notes ? `<p class="small soft">${esc([b.about.origin, b.about.notes].filter(Boolean).join(', '))}</p>` : ''}
         ${b.pick && findRecipe(b.pick.slug) ? `<p class="small">고른 레시피: <a class="link" href="#${esc(b.pick.slug)}">${esc(findRecipe(b.pick.slug).title)}</a></p>` : ''}
         ${grinds.length ? `<p class="small">맞춘 분쇄도: ${grinds.join(', ')}</p>` : ''}
+        ${form || reading === b.id ? '' : shotStrip(b, 'bag')}
         <div class="btn-row">${on ? '<span class="chip ok">지금 쓰는 원두</span>' : b.left > 0 ? `<button type="button" class="chip" data-use-bean="${b.id}">이 원두로 바꾸기</button>` : ''}
         <button type="button" class="chip" data-bean-form="${b.id}">고치기</button><button type="button" class="chip" data-bean-ai="${b.id}">${b.pick ? '레시피 다시 고르기' : '맞는 레시피 찾기'}</button><a class="chip" href="#community?bean=${b.id}">커뮤니티 레시피</a></div></div></li>`;
     }
@@ -504,7 +505,26 @@
 
     // ---- 원두에 맞는 레시피: 먼저 가진 레시피에서 어림하고, 상품 페이지는 AI가 읽은 답을 받아 고른다 ----
     const setReading = id => { reading = id; answer = null; readText = ''; write(READING, id); };
-    const askText = kind => kind === 'bag' ? J.bagPrompt() : AI.buildReadPrompt(beanOf(reading), ctx.recipes());
+    const askText = kind => kind === 'bag' ? J.bagPrompt() : AI.buildReadPrompt(beanOf(reading), ctx.recipes(), S.of(reading).length > 0);
+    const askFiles = kind => kind === 'read' ? S.files(reading) : [];
+
+    // 상품 화면 캡처. 원두 칸과 레시피 고르는 칸에 같이 나오므로 어디서 펼쳤는지도 기억한다.
+    function shotStrip(b, where) {
+      const shots = S.of(b.id), big = shots.find(s => openShot === `${where}:${s.id}`);
+      return `<div class="shots">${shots.length ? `<ul>${shots.map((s, i) => `<li><button type="button" data-shot="${where}:${s.id}" aria-expanded="${s === big}" aria-label="상품 화면 ${i + 1} 크게 보기"><img src="${s.url}" alt=""></button></li>`).join('')}</ul>` : ''}
+        ${big ? `<div class="stack"><img class="shot-big" src="${big.url}" alt="저장한 상품 화면"><button type="button" class="link warn small" data-shot-delete="${big.id}">이 캡처 지우기</button></div>` : ''}
+        ${shots.length < S.LIMIT ? `<label class="btn subtle">${shots.length ? '캡처 더 저장하기' : '상품 화면 캡처 저장하기'}<input type="file" accept="image/*" multiple data-shot-add="${b.id}"></label>` : ''}</div>`;
+    }
+    async function addShots(input) {
+      const id = input.dataset.shotAdd, files = [...input.files];
+      if (!files.length) return;
+      notify('캡처를 저장하고 있어요');
+      const r = await S.add(id, files);
+      render();
+      notify(r.failed ? `캡처 ${r.failed}장을 저장하지 못했어요. 저장 공간과 파일을 확인해 주세요` : `캡처 ${r.added}장을 저장했어요${r.over ? `. 원두마다 ${S.LIMIT}장까지라 ${r.over}장은 뺐어요` : ''}`);
+    }
+    S.load().then(n => { if (n && ctx.route().name === 'beans' && !form) render(); }).catch(() => {});
+
     const spec = r => `원두 ${r.config.dose}g, 물 ${r.water}ml, 분쇄도 ${r.config.grinderSize}, ${r.config.pourList.length}번 나눠 붓기`;
     function readBox() {
       const b = beanOf(reading);
@@ -512,18 +532,22 @@
       if (answer) {
         const r = answer.recipe || findRecipe(answer.slug), got = J.parseBag(JSON.stringify(answer.bean), [], Date.now()), about = J.makeAbout({ ...answer.bean, from: answer.from });
         const facts = [about && about.origin, got.roast, got.process, about && about.notes].filter(Boolean).join(', ');
-        const source = { page: '상품 페이지를 읽었어요', search: '페이지가 열리지 않아 검색으로 찾은 정보예요', none: '페이지를 읽지 못해 직접 적은 정보로만 골랐어요' }[answer.from];
+        const source = { page: '상품 페이지를 읽었어요', photo: '보낸 상품 화면을 읽었어요', search: '상품 화면이 아니라 검색으로 찾은 정보예요', none: '상품 화면을 읽지 못해 직접 적은 배전도와 가공으로만 골랐어요' }[answer.from];
+        const read = ['page', 'photo'].includes(answer.from);
         return `<section class="block stack" id="read-box"><h2>${answer.recipe ? '새 레시피를 만들었어요' : `${esc(josa(r.title, '이', '가'))} 잘 맞아요`}</h2>
           ${answer.recipe ? `<p><strong>${esc(r.title)}</strong></p>` : ''}<p class="small">${esc(spec(answer.grind ? { ...r, config: { ...r.config, grinderSize: answer.grind } } : r))}</p>
-          ${answer.why ? `<p>${esc(answer.why)}</p>` : ''}<p class="small ${answer.from === 'page' ? 'soft' : 'warn'}">${source}${facts && answer.from !== 'none' ? `: ${esc(facts)}` : ''}</p>
+          ${answer.why ? `<p>${esc(answer.why)}</p>` : ''}<p class="small ${read ? 'soft' : 'warn'}">${source}${facts && answer.from !== 'none' ? `: ${esc(facts)}` : ''}${read ? '' : '. 상품 화면을 캡처해 다시 물으면 더 정확해요'}</p>
           <div class="btn-row"><button type="button" class="btn main" data-read-take>${answer.recipe ? '저장하고 이 레시피로 정하기' : '이 레시피로 정하기'}</button><button type="button" class="btn subtle" data-read-again>다시 읽기</button></div></section>`;
       }
       const f = J.fit(b, ctx.recipes(), brews), r = f.slug && findRecipe(f.slug);
       const why = f.how === 'liked' ? '이 원두로 내려 딱 좋았던 레시피예요.' : f.how === 'near' ? `${b.roast} ${b.process}에는 ${Math.round(f.want)}°C쯤이 알맞은데, 이 레시피가 평균 ${f.heat}°C로 가장 가까워요.` : `${b.roast} ${b.process}에는 ${Math.round(f.want)}°C쯤이 알맞은데, 가진 레시피는 모두 온도가 멀어요. AI로 새 레시피를 만들어 보세요.`;
       return `<section class="block stack" id="read-box"><h2>${r ? `${esc(b.name)}에는 ${esc(r.title)}` : `${esc(b.name)}에 맞는 레시피가 없어요`}</h2>
         <p>${why}</p>${r ? `<p class="small soft">${esc(spec(r))}</p><button type="button" class="btn" data-read-near="${esc(r.slug)}">이 레시피로 정하기</button>` : ''}
-        <h3>${b.url ? '상품 페이지를 읽고 더 정확히 고르기' : '원두를 찾아보고 더 정확히 고르기'}</h3>
-        <p class="small soft">AI에 질문을 보낸 뒤, 받은 답을 복사해 돌아오세요. 가진 레시피에서 고르고, 맞는 것이 없으면 새로 만들어요.${b.url ? '' : ' 원두에 상품 주소를 넣으면 그 페이지를 읽어요.'}</p>
+        <h3>${AI.needsPhoto(b.url) ? '상품 화면을 보내고 더 정확히 고르기' : b.url ? '상품 페이지를 읽고 더 정확히 고르기' : '원두를 찾아보고 더 정확히 고르기'}</h3>
+        ${AI.needsPhoto(b.url) ? `<p class="small">네이버 상품은 AI가 직접 열 수 없어요. 화면을 캡처해 함께 보내 주세요.</p>
+        <ol class="read-steps small"><li><a class="link" href="${esc(b.url)}" ${ext}>상품 페이지</a>를 열어 배전도, 컵 노트, 추출법이 보이게 한두 장 캡처해요.</li><li>캡처를 여기에 저장하고, 질문과 함께 AI에 보내요.</li><li>받은 답을 복사해 돌아와 붙여 넣어요.</li></ol>`
+          : `<p class="small soft">AI에 질문을 보낸 뒤, 받은 답을 복사해 돌아오세요. 페이지가 열리지 않으면 상품 화면을 캡처해 함께 보내도 돼요.${b.url ? '' : ' 원두에 상품 주소를 넣으면 그 페이지를 읽어요.'}</p>`}
+        ${shotStrip(b, 'read')}
         ${ctx.askButtons('read')}
         <details><summary>질문 글 보기</summary><pre class="code-box">${esc(askText('read'))}</pre></details>
         <button type="button" class="btn" data-read-paste>복사한 답 붙여 넣기</button>
@@ -600,7 +624,7 @@
       if (unrated) out.push(`<li><a href="#journal?open=${unrated.id}"><strong>${esc(unrated.title)} 맛은 어땠나요?</strong><small>한 번만 눌러 주면 다음 분쇄도를 골라 드려요</small></a></li>`);
       if (['now', 'soon', 'empty'].includes(s.key)) out.push(`<li><a href="#beans"><strong>${s.key === 'empty' ? '원두가 떨어졌어요' : s.key === 'now' ? '오늘 원두를 주문하는 게 좋아요' : `${day(s.orderBy)}까지 원두를 주문하세요`}</strong><small>${s.key === 'empty' ? '다시 살 원두와 판매처를 모아 두었어요' : `${s.cups}잔 남았고 ${day(s.runsOut)}쯤 떨어져요`}</small></a></li>`);
       const mine = activeBean();
-      if (mine && !mine.pick) out.push(`<li><a href="#beans?read=${mine.id}"><strong>${esc(mine.name)}에 맞는 레시피를 골라 볼까요?</strong><small>${mine.url ? '상품 페이지를 읽고 골라 드려요' : '가진 레시피에서 고르거나 새로 만들어요'}</small></a></li>`);
+      if (mine && !mine.pick) out.push(`<li><a href="#beans?read=${mine.id}"><strong>${esc(mine.name)}에 맞는 레시피를 골라 볼까요?</strong><small>${mine.url ? '상품 정보를 읽고 골라 드려요' : '가진 레시피에서 고르거나 새로 만들어요'}</small></a></li>`);
       if (J.backupDue({ beans, brews }, backup, Date.now())) out.push('<li><a href="#journal?backup=1"><strong>기록을 보관해 둘까요?</strong><small>기록이 이 브라우저에만 있어요. 한 번 누르면 iCloud에 남겨요</small></a></li>');
       if (duel) out.push('<li><a href="#duel"><strong>맛 대결이 진행 중이에요</strong><small>마시고 투표하면 이름을 알려 드려요</small></a></li>');
       const pick = suggestion(current);
@@ -721,7 +745,12 @@
       if ((b = hit('[data-use-bean]'))) { setPrefs({ active: b.dataset.useBean }); notify(`${josa(beanOf(b.dataset.useBean).name, '으로', '로')} 바꿨어요`); render(); return true; }
       if ((b = hit('[data-bean-form]'))) { openForm(beanOf(b.dataset.beanForm) || {}); return true; }
       if (hit('[data-bean-cancel]')) { form = null; render(); return true; }
-      if ((b = hit('[data-bean-delete]'))) { beans = beans.filter(x => x.id !== b.dataset.beanDelete); form = null; save(); notify('봉투를 지웠어요. 추출 기록은 남아 있어요'); render(); return true; }
+      if ((b = hit('[data-shot]'))) { openShot = openShot === b.dataset.shot ? '' : b.dataset.shot; render(); return true; }
+      if ((b = hit('[data-shot-delete]'))) {
+        try { await S.drop([b.dataset.shotDelete]); openShot = ''; notify('캡처를 지웠어요'); } catch { notify('캡처를 지우지 못했어요'); }
+        render(); return true;
+      }
+      if ((b = hit('[data-bean-delete]'))) { S.drop(S.of(b.dataset.beanDelete).map(s => s.id)).catch(() => {}); beans = beans.filter(x => x.id !== b.dataset.beanDelete); form = null; save(); notify('봉투를 지웠어요. 추출 기록은 남아 있어요'); render(); return true; }
       if ((b = hit('[data-bean-ai]'))) { setReading(b.dataset.beanAi); render(); showRead(); return true; }
       if (hit('[data-read-paste]')) {
         let raw; try { raw = await navigator.clipboard.readText(); } catch { document.getElementById('read-text').closest('details').open = true; document.getElementById('read-text').focus(); document.getElementById('read-err').textContent = '브라우저가 붙여 넣기를 막았어요. 위 칸을 길게 눌러 붙여 넣어 주세요.'; return true; }
@@ -779,6 +808,7 @@
       if (e.target.id === 'shop-q') { shopQuery = e.target.value; document.getElementById('shop-list').innerHTML = shopList(); }
     }
     function change(e) {
+      if (e.target.dataset.shotAdd) { addShots(e.target); return true; }
       if (e.target.id === 'xbrw-bean') { xbrwPick = { ...xbrwPick, bean: e.target.value }; return true; }
       if (e.target.id === 'xbrw-recipe') { xbrwPick = { ...xbrwPick, slug: e.target.value }; return true; }
       if (e.target.id === 'xbrw-file') { const files = [...e.target.files]; e.target.value = ''; if (files.length) takeXbrw(files); return true; }
@@ -804,7 +834,7 @@
     return {
       pages: { live: livePage, journal: journalPage, beans: beansPage, duel: duelPage, monthly: monthPage, community: communityPage }, enter, after: () => { if (live && ctx.route().name === 'live') { const v = live.tracker.view(time()); if (v.status === 'running') paint(); else L.fill(document.querySelector('#live .server'), v.peak, live.recipe); } },
       click, submit, input, change, begin, running, stopped: () => { if (running()) { live.tracker.finish('stopped', Date.now()); end(); } },
-      askText, tuned, tunedNote, versionBox, tryTaste, xbrwOpen, beanLine, todos, recent, overhead: () => J.overhead(brews),
+      askFiles, askText, tuned, tunedNote, versionBox, tryTaste, xbrwOpen, beanLine, todos, recent, overhead: () => J.overhead(brews),
     };
   }
   root.BrewScreens = { create };

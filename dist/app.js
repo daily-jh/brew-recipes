@@ -508,10 +508,15 @@
 
   // ---- AI에 묻기. 아이폰은 진짜 링크를 직접 눌렀을 때만 AI 앱을 연다. window.open 으로는 열리지 않는다 ----
   const askText = kind => kind === 'bean' ? AI.buildBeanPrompt(aiBean) : screens.askText(kind);
+  const askFiles = kind => kind === 'bean' ? [] : screens.askFiles(kind);
+  const canSend = files => { try { return Boolean(files.length && navigator.canShare && navigator.canShare({ files })); } catch { return false; } };
   function askButtons(kind) {
-    return `<p class="small soft">누르면 AI 앱이 열리고 질문이 채워져요. 비어 있으면 붙여 넣으세요. 질문은 늘 함께 복사돼요.</p>
-      <div class="btn-row">${AI.APPS.map((a, i) => `<a class="btn ${i ? 'subtle' : 'main'}" href="${a.url}" rel="noopener" data-ask-app="${a.key}" data-ask="${kind}">${a.name}</a>`).join('')}</div>
-      <div class="btn-row">${navigator.share ? `<button type="button" class="btn subtle" data-ask-share="${kind}">공유로 앱에 보내기</button>` : ''}<button type="button" class="btn subtle" data-ask-copy="${kind}">질문만 복사</button></div>`;
+    const files = askFiles(kind), send = canSend(files);
+    return `${send ? `<button type="button" class="btn main" data-ask-share="${kind}">캡처 ${files.length}장과 질문 함께 보내기</button>
+      <p class="small soft">공유창에서 Claude, ChatGPT, Gemini 중 하나를 고르세요. 질문이 비어 있으면 붙여 넣으세요.</p>` : ''}
+      <p class="small soft">${send ? '질문만 보내려면 아래에서 앱을 고르세요. ' : files.length ? '캡처는 AI 화면에서 직접 붙여 주세요. ' : ''}누르면 AI 앱이 열리고 질문이 채워져요. 비어 있으면 붙여 넣으세요. 질문은 늘 함께 복사돼요.</p>
+      <div class="btn-row">${AI.APPS.map((a, i) => `<a class="btn ${i || send ? 'subtle' : 'main'}" href="${a.url}" rel="noopener" data-ask-app="${a.key}" data-ask="${kind}">${a.name}</a>`).join('')}</div>
+      <div class="btn-row">${navigator.share && !send ? `<button type="button" class="btn subtle" data-ask-share="${kind}">공유로 앱에 보내기</button>` : ''}<button type="button" class="btn subtle" data-ask-copy="${kind}">질문만 복사</button></div>`;
   }
   // 앱으로 넘어가기 전에 끝나야 해서 먼저 바로 끝나는 방식으로 복사한다.
   function copyNow(text) {
@@ -1208,7 +1213,9 @@
     if (e.target.closest('[data-ask-app]')) return; // 아래의 따로 둔 처리에서 한다
     const askShare = e.target.closest('[data-ask-share]');
     if (askShare) {
-      try { await navigator.share({ text: askText(askShare.dataset.askShare) }); }
+      const text = askText(askShare.dataset.askShare), files = askFiles(askShare.dataset.askShare);
+      copyNow(text); // 사진을 받으면 글을 버리는 앱이 있어 붙여 넣을 수 있게 둔다
+      try { await navigator.share(canSend(files) ? { text, files } : { text }); }
       catch (err) { if (err.name !== 'AbortError') notify('보내지 못했어요. 요청을 복사해 붙여 넣어 주세요'); }
       return;
     }
