@@ -14,3 +14,8 @@ test('저장한 캡처를 사진 파일로 되돌린다', async () => {
   assert.equal(f.type, 'image/jpeg'); assert.equal(f.name, 'product-1.jpg');
   assert.deepEqual([...new Uint8Array(await f.arrayBuffer())], [255, 216, 255, 0]);
 });
+test('백업에서 온 캡처는 사진 글자만 받는다', () => {
+  const { makeShot } = globalThis.BrewShots, good = { id: 's1', beanId: 'b1', at: 5, url: 'data:image/jpeg;base64,/9j/AA==' };
+  assert.deepEqual(makeShot({ ...good, extra: 1 }), good);
+  for (const bad of [null, { ...good, id: '"x' }, { ...good, beanId: '' }, { ...good, url: 'https://evil.example/a.jpg' }, { ...good, url: 'data:image/svg+xml;base64,AAAA' }, { ...good, url: `${good.url}" onerror="x` }]) assert.equal(makeShot(bad), null);
+});

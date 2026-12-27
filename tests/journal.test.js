@@ -161,3 +161,60 @@ test('읽은 정보와 고른 레시피는 봉투를 고쳐도 남고, 이상한
   const recipes = [{ slug: 'p', config: { dose: 15 } }, { slug: 'q', config: { dose: 15 } }];
   assert.deepEqual(J.recommend({ recipes, bean: { ...b, pick: { slug: 'q' } }, brews: [], now: NOW }).slug, 'q');
 });
+
+const custom = o => ({ slug: 'xb-test-1', title: '시험', tag: '공유 레시피', water: 60, notes: [], source: 'shared', shareUrl: 'https://share-h5.xbloom.com/?id=abc', fingerprint: 'f', config: { theName: '시험', dose: 15, grandWater: 4, grinderSize: 60, rpm: 80, cupType: 2, adaptedModel: 1, isEnableBypassWater: 2, bypassVolume: 0, isSetGrinderSize: 1, pourList: [{ theName: 'Bloom', volume: 60, temperature: 93, flowRate: 3, pattern: 3, pausing: 10, isEnableVibrationBefore: 2, isEnableVibrationAfter: 2 }] }, ...o });
+const none = { recipes: [], links: {}, brewed: {} };
+
+test('보관 파일은 가져온 레시피와 원두 정보까지 그대로 되돌린다', () => {
+  const bean = J.makeBean({ name: '원두', grams: 200, grinds: { 5876: 58 }, about: { from: 'page', origin: '케냐', notes: '자몽' }, pick: { slug: '5876', why: '맞음' } }, 'b1', iso(1));
+  const raw = J.exportText({ beans: [bean], brews: [], duels: [], at: iso(0), extras: { recipes: [custom()], links: { 5876: { url: 'https://share-h5.xbloom.com/?id=z', verified: true, fingerprint: 'q' } }, brewed: { 5876: 'q' }, settings: { ship: 2 } } });
+  assert.deepEqual(J.merge({ beans: [], brews: [] }, raw, iso(0)).beans, [bean]);
+  const out = J.mergeExtras(none, raw, [{ slug: '5876' }]);
+  assert.deepEqual(out.recipes, [custom()]);
+  assert.equal(out.links['5876'].verified, true); assert.equal(out.brewed['5876'], 'q'); assert.equal(out.settings.ship, 2);
+});
+
+test('원두 없이 정한 분쇄도도 되돌리고, 모르는 레시피와 이상한 값은 뺀다', () => {
+  const raw = JSON.stringify({ grinds: { 5876: 57, 없음: 50, constructor: 40 } }), cores = [{ slug: '5876' }];
+  assert.deepEqual(J.mergeExtras(none, raw, cores).grinds, { 5876: 57 });
+  for (const bad of [0, 81, 5.5, '57', null]) assert.deepEqual(J.mergeExtras(none, JSON.stringify({ grinds: { 5876: bad } }), cores).grinds, {});
+  assert.deepEqual(J.mergeExtras(none, '{}', cores).grinds, {});
+});
+
+test('되돌려도 이미 있는 레시피와 링크는 바꾸지 않는다', () => {
+  const mine = custom({ title: '내 것' }), links = { 5876: { url: 'https://share-h5.xbloom.com/?id=mine' } };
+  const raw = JSON.stringify({ recipes: [custom(), custom({ slug: '5876' })], links: { 5876: { url: 'https://share-h5.xbloom.com/?id=other' } } });
+  const out = J.mergeExtras({ recipes: [mine], links, brewed: {} }, raw, [{ slug: '5876' }]);
+  assert.deepEqual(out.recipes, [mine]); assert.equal(out.addedRecipes, 0); assert.deepEqual(out.links, links);
+  assert.deepEqual(J.mergeExtras({ ...none, recipes: [mine] }, '{"format":"jh-brew-journal"}', []).recipes, [mine], '예전 형식');
+});
+
+test('다룰 수 없는 레시피는 빼고 센다', () => {
+  const bad = [custom({ slug: '"><img>' }), custom({ water: 61 }), custom({ config: { ...custom().config, dose: '<b>' } }), custom({ source: 'x" onclick="' }), null];
+  const out = J.mergeExtras(none, JSON.stringify({ recipes: bad }), []);
+  assert.equal(out.recipes.length, 0); assert.equal(out.skipped, 5);
+  assert.equal(J.makeRecipe(custom({ shareUrl: 'https://evil.example/?id=1' })).shareUrl, undefined);
+});
+
+test('일주일 넘게 보관하지 않고 새 기록이 있을 때만 알린다', () => {
+  const data = { beans: [], brews: [brew({ at: iso(9) }), brew({ at: iso(1) })] };
+  assert.equal(J.backupDue(data, {}, NOW), true);
+  assert.equal(J.backupDue({ beans: [], brews: [] }, {}, NOW), false);
+  assert.equal(J.backupDue(data, { at: NOW - 8 * D }, NOW), true);
+  assert.equal(J.backupDue(data, { at: NOW - 0.5 * D }, NOW), false);
+  assert.equal(J.backupDue(data, { seen: NOW - 2 * D }, NOW), false);
+});
+
+test('백업을 열어 보면 만든 때와 개수를 알려 주고, 다른 파일은 받지 않는다', () => {
+  const extras = { recipes: [custom()], links: {}, brewed: {}, settings: {} }, shots = [{ id: 's1', beanId: 'b', at: 1, url: 'x' }];
+  const info = J.readBackup(J.exportText({ beans: [], brews: [brew({ at: iso(1) })], duels: [], at: iso(0), extras, shots }));
+  assert.deepEqual({ ...info, shots: info.shots.length }, { at: iso(0), beans: 0, brews: 1, recipes: 1, duels: 0, shots: 1 });
+  assert.equal(J.readBackup('{"format":"jh-brew-journal","beans":[],"brews":[]}').at, '', '예전 형식');
+  for (const bad of ['', '{', '{}', '[]', 'null', '{"format":"jh-brew-journal"}']) assert.throws(() => J.readBackup(bad));
+});
+
+test('화면에 들어갈 수 없는 id의 원두와 기록은 받지 않는다', () => {
+  const raw = JSON.stringify({ format: 'jh-brew-journal', beans: [{ id: '"><img src=x>', name: '나쁜 봉투', grams: 200 }], brews: [{ ...brew({ at: iso(1) }), id: "x' onclick" }] });
+  const out = J.merge({ beans: [], brews: [], duels: [] }, raw, iso(0));
+  assert.equal(out.addedBeans + out.addedBrews, 0);
+});

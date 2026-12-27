@@ -2,7 +2,7 @@
   const { colab, zip, recipes: coreRecipes } = JSON.parse(document.getElementById('data').textContent);
   const { LABELS, stateOf, plainLink, migrate, importText, timeline } = Brew;
   const BLE = window.BrewBLE;
-  const AI = window.BrewAI;
+  const AI = window.BrewAI, J = window.BrewJournal;
   const ble = BLE.controller;
   const view = document.getElementById('view');
   const nightOverlay = document.getElementById('night-overlay');
@@ -1126,7 +1126,7 @@
     if (e.target.closest('[data-sched-ready]')) { ble.confirmReady(); addLog('schedule', '준비 확인함'); notify('준비를 확인했어요. 예약한 시각에 추출해요'); render(); return; }
     const copyBtn = e.target.closest('[data-copy-text]');
     if (copyBtn) {
-      try { await navigator.clipboard.writeText(copyBtn.dataset.copyText); notify('Bluefy 단축어 주소를 복사했어요'); }
+      try { await navigator.clipboard.writeText(copyBtn.dataset.copyText); notify('복사했어요'); }
       catch { notify('주소를 길게 눌러 직접 복사해 주세요'); }
       return;
     }
@@ -1440,7 +1440,23 @@
 
   const screens = BrewScreens.create({
     read, write, esc, clock, notify, render, findRecipe, toneOf, total, addLog, ble, route: parseRoute, recipes: allRecipes, brew: handleBleBrew,
-    addRecipe: upsertCustomRecipes, askButtons,
+    addRecipe: upsertCustomRecipes, askButtons, copyNow,
+    // 이 홈페이지가 적은 저장값의 이름. 로그인은 바꾸거나 되돌리지 않으니 뺀다.
+    ownKeys: () => Object.keys(localStorage).filter(k => k.startsWith('brew-') && k !== 'brew-xbloom-session'),
+    // 보관 파일에 담을 것. 로그인 토큰, 예약, 진행 중인 추출은 넣지 않는다.
+    extras: () => ({ recipes: customRecipes, links, brewed, settings: { last, pins, skin } }),
+    restore(raw, empty, replace) {
+      if (replace) { customRecipes = []; links = migrate(coreRecipes, null, nowIso()); brewed = {}; }
+      const wasEmpty = empty && !customRecipes.length, out = J.mergeExtras({ recipes: customRecipes, links, brewed }, raw, coreRecipes), s = out.settings;
+      customRecipes = out.recipes; write(CUSTOM_KEY, customRecipes);
+      links = out.links; write(KEY, links); brewed = out.brewed; write(BREWED, brewed);
+      if (wasEmpty) {
+        if (findRecipe(s.last)) { last = s.last; write(LAST, last); }
+        if (Array.isArray(s.pins) && s.pins.length === 3 && s.pins.every(findRecipe)) { pins = s.pins; write(PINS_KEY, pins); }
+        if (SKINS.includes(s.skin)) applySkin(s.skin);
+      }
+      return out;
+    },
     choose(slug) { last = schedSlug = slug; write(LAST, last); }, scheduled: () => Boolean(bleState.schedule),
   });
 
