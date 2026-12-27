@@ -2,7 +2,7 @@
 // app.js 가 BrewScreens.create(ctx)로 만들고, 화면을 그릴 때와 눌렀을 때 불러 준다.
 (function (root) {
   const J = root.BrewJournal, L = root.BrewLive, AI = root.BrewAI, S = root.BrewShots, G = root.BrewGrind, F = root.BrewFlavor, C = root.BrewCommunity;
-  const BEANS = 'brew-beans', BREWS = 'brew-journal', PREFS = 'brew-bean-prefs', PENDING = 'brew-pending-buy', DRAFT = 'brew-live', DUELS = 'brew-duels', DUEL = 'brew-duel', READING = 'brew-reading', GRINDS = 'brew-grinds', BACKUP = 'brew-backup', VERSIONS = 'brew-versions', UNDO = 'brew-undo';
+  const BEANS = 'brew-beans', BREWS = 'brew-journal', PREFS = 'brew-bean-prefs', PENDING = 'brew-pending-buy', DRAFT = 'brew-live', DUELS = 'brew-duels', DUEL = 'brew-duel', READING = 'brew-reading', GRINDS = 'brew-grinds', BACKUP = 'brew-backup', VERSIONS = 'brew-versions', UNDO = 'brew-undo', UNSURE = 'brew-unsure';
   const SAVER = '브루 보관'; // 아이폰 단축어 이름. 화면의 안내와 같아야 한다
   const naver = q => `https://search.naver.com/search.naver?query=${encodeURIComponent(q)}`;
   const won = n => `${n.toLocaleString('ko-KR')}원`;
@@ -124,11 +124,11 @@
       if (live.tracker.view(now).status !== 'running') end(); else paint();
     }
 
-    function record(draft, result) {
+    function record(draft, result, use = true) {
       const brew = J.makeBrew({ ...draft, id: newId(), taste: null, again: false, ...result });
       brews = [brew, ...brews];
       const bean = beanOf(brew.beanId);
-      if (bean) beans = beans.map(b => b === bean ? { ...b, left: Math.max(0, Math.round((b.left - brew.dose) * 10) / 10) } : b);
+      if (bean && use) beans = beans.map(b => b === bean ? { ...b, left: Math.max(0, Math.round((b.left - brew.dose) * 10) / 10) } : b);
       save();
       return brew;
     }
@@ -140,13 +140,34 @@
         const draft = read(DRAFT);
         write(DRAFT, null);
         if (!ble.getState().schedule) ble.keepAwake(false);
-        // 물이 한 방울도 없고 분쇄도 확인되지 않았으면 내린 잔이 아니다.
-        if (draft && !(v.status === 'lost' && v.flowing === 0)) {
+        // 머신이 값을 보내지 않았으면 내렸는지 알 수 없다. 조용히 버리지 않고 사람에게 묻는다.
+        if (draft && v.status === 'lost' && v.flowing === 0) {
+          write(UNSURE, draft);
+          addLog('stop', `${live.blind ? '맛 대결 커피' : draft.title} 추출을 확인하지 못함`);
+        } else if (draft) {
           live.brewId = record(draft, { status: v.status, seconds: Math.round(v.elapsed), cup: v.peak > 0 ? Math.round(v.peak) : null, trace: v.trace.length > 2 ? v.trace : null }).id;
           addLog(v.status === 'done' ? 'brew' : 'stop', `${live.blind ? '맛 대결 커피' : draft.title} ${v.status === 'done' ? '추출 완료' : v.status === 'stopped' ? '추출 중단' : '끝을 확인하지 못함'} (${clock(v.elapsed)})`);
         }
       }
-      if (ctx.route().name === 'live') render(); else if (live.brewId) notify(live.blind ? `${live.blind} 추출이 끝났어요` : `${live.recipe.title} 추출이 끝났어요. 맛을 남겨 주세요`);
+      if (ctx.route().name === 'live') render(); else if (!live.demo && !live.brewId && read(UNSURE)) { notify('추출을 확인하지 못했어요. 커피가 나왔는지 알려 주세요'); render(); } else if (live.brewId) notify(live.blind ? `${live.blind} 추출이 끝났어요` : `${live.recipe.title} 추출이 끝났어요. 맛을 남겨 주세요`);
+    }
+
+    function unsureBox() {
+      const d = read(UNSURE);
+      if (!d || !d.slug) return '';
+      return `<section class="ask stack" id="unsure" role="status"><p><strong>${esc(when(d.at))}에 ${d.duel ? '맛 대결 커피' : esc(d.title)}, 커피가 나왔나요?</strong></p><p class="small">머신이 추출 값을 보내지 않아 확인하지 못했어요.</p>
+        <div class="btn-row"><button type="button" class="btn main sm" data-unsure="yes">네, 기록할게요</button><button type="button" class="btn subtle sm" data-unsure="no">아니요</button></div></section>`;
+    }
+    // 공식 앱이나 다른 앱으로 내린 잔은 홈페이지가 알 수 없어 직접 남긴다.
+    function logBox(bean = activeBean()) {
+      const stock = [...beans].sort((x, y) => (y === bean) - (x === bean) || (y.left > 0) - (x.left > 0)), pick = (bean && bean.pick && findRecipe(bean.pick.slug) || findRecipe(read('brew-last')) || {}).slug;
+      const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      return `<section class="block card-details"><details id="log-box"><summary>내린 잔 직접 남기기</summary><form id="log-form" class="form-grid"><p class="small soft">xBloom 앱으로 내렸거나 기록에 빠진 잔을 남겨요.</p>
+        <div><label for="log-bean">원두</label><select id="log-bean">${stock.map(b => `<option value="${esc(b.id)}" ${b === bean ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}<option value="" ${bean ? '' : 'selected'}>원두 고르지 않음</option></select></div>
+        <div><label for="log-recipe">레시피</label><select id="log-recipe">${ctx.recipes().map(r => `<option value="${esc(r.slug)}" ${r.slug === pick ? 'selected' : ''}>${esc(r.title)}</option>`).join('')}</select></div>
+        <div><label for="log-at">내린 때</label><input class="field" id="log-at" type="datetime-local" required value="${now}" max="${now}"></div>
+        <label class="check"><input type="checkbox" id="log-use" checked> <span>쓴 원두만큼 남은 양에서 빼기</span></label>
+        <button type="submit" class="btn main">기록하기</button></form></details></section>`;
     }
 
     function words(v) {
@@ -240,7 +261,7 @@
         <div class="live-side">
           ${live.demo ? '<p class="demo-note">12배속 연습 재생이에요. 머신은 움직이지 않고 기록도 남지 않아요.</p>' : ''}
           <div ${done ? '' : 'aria-live="polite"'}><h1 tabindex="-1" id="live-head">${esc(head)}</h1></div><p class="soft" id="live-sub">${esc(sub)}</p>
-          ${brew ? `${tasteRow(brew)}${feltRow(brew)}${advice(brew)}${diagnosis(brew)}` : ''}
+          ${done && !brew && !live.demo ? unsureBox() : ''}${brew ? `${tasteRow(brew)}${feltRow(brew)}${advice(brew)}${diagnosis(brew)}` : ''}
           <div class="versus-box">${L.chart(r.config.pourList, v.trace)}</div>
           <p class="versus-key"><span class="k-plan">계획</span><span class="k-water">부은 물 <b id="live-water">${Math.round(v.water || 0)} / ${v.target}ml</b></span><span class="k-cup">컵</span><span class="k-time" id="live-time">${clock(v.elapsed)}</span></p>
           <ol class="steps">${r.config.pourList.map((p, i) => `<li data-step="${i}" class="${done ? 'past' : ''}"><b>${p.volume}ml</b><span>${p.temperature}°C${p.pausing ? `, ${p.pausing}초 쉬기` : ''}</span></li>`).join('')}</ol>
@@ -332,7 +353,8 @@
           <span><strong><i class="dot" aria-hidden="true"></i>${esc(nameOf(b))}</strong><small>${esc(when(b.at))}${b.beanName ? `, ${esc(b.beanName)}` : ''}</small></span>
           <span class="brew-side"><b class="t${b.taste === null ? '' : b.taste < 0 ? ' sour' : b.taste > 0 ? ' bitter' : ' good'}">${verdict(b)}</b><small>${hidden(b) ? '' : `분쇄도 ${b.grind}`}</small></span></button>
         ${open ? `<div class="brew-body stack">${r && b.trace && !hidden(b) ? `<div class="versus-box">${L.chart(r.config.pourList, b.trace)}</div><p class="versus-key"><span class="k-plan">계획</span><span class="k-water">부은 물</span><span class="k-cup">컵</span></p>` : ''}
-          ${hidden(b) ? '' : `<p class="small soft">원두 ${b.dose}g, 물 ${b.water}ml${b.cup ? `, 컵 ${b.cup}g` : ''}, ${clock(b.seconds)}</p>`}
+          ${hidden(b) ? '' : `<p class="small soft">원두 ${b.dose}g, 물 ${b.water}ml${b.cup ? `, 컵 ${b.cup}g` : ''}${b.seconds ? `, ${clock(b.seconds)}` : ''}</p>`}
+          ${!hidden(b) && !beanOf(b.beanId) && beans.length ? `<div><label for="brew-bean">어떤 원두였나요?</label><select id="brew-bean" data-brew="${b.id}"><option value="">원두 고르기</option>${beans.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></div>` : ''}
           ${hidden(b) ? '<p class="small soft">맛 대결이 끝나면 이름과 맛 평가가 열려요.</p>' : `${tasteRow(b)}${feltRow(b)}${advice(b)}${diagnosis(b)}`}
           <div class="btn-row"><button type="button" class="chip" data-again="${b.id}" aria-pressed="${b.again}">${b.again ? '또 마실 원두로 골랐어요' : '이 원두 또 마실래요'}</button>
           <button type="button" class="link small" data-del-brew="${b.id}">기록 지우기</button></div></div>` : ''}</li>`;
@@ -412,6 +434,7 @@
           ${group.map(g => `<div class="stage"><h3>${g.name}</h3><p class="small soft">${g.note}</p>${g.rows.length ? `<ul class="note-list">${g.rows.map(n => `<li>${dot(n.family)}<div><strong>${esc(n.word)}</strong><p>${n.family.hint}</p><p class="small soft">${n.family.try}</p>${count(n.word)}</div></li>`).join('')}</ul>` : ''}</div>`).join('')}
           ${other.length ? `<p class="small soft">${other.map(n => esc(n.word)).join(', ')}: 설명을 준비하지 못한 노트예요. 비슷한 음식의 향을 떠올리며 찾아보세요.</p>` : ''}</section>` : ''}</div>
         <div class="stack">${last ? `<section class="block stack"><h2>${esc(when(last.at))}에 내린 잔</h2>${feltRow(last)}</section>` : '<section class="block stack"><h2>느낀 맛 표시하기</h2><p class="small soft">이 원두로 한 잔 내리면 느낀 맛을 여기에 남길 수 있어요.</p></section>'}
+        ${logBox(b)}
         ${mine.length ? `<section class="block stack"><h2>내가 자주 느낀 맛</h2><ul class="grind-same">${mine.map(m => `<li><span>${dot(m.family)} ${m.family.name}</span><strong>${m.n}잔</strong></li>`).join('')}</ul></section>` : ''}
         <section class="block card-details"><details><summary>맛 갈래 모두 보기</summary><ul class="note-list">${F.FAMILIES.map(f => `<li>${dot(f)}<div><strong>${f.name}</strong><p class="small">${f.hint}</p><p class="small soft">${f.try}</p></div></li>`).join('')}</ul></details></section></div></div></div>`;
     }
@@ -568,12 +591,20 @@
         <button type="button" class="btn" data-restore="replace">백업 내용으로 통째로 바꾸기</button><p class="small soft">지금 여기 있는 원두 ${beans.length}개와 기록 ${brews.length}개 대신 백업 내용을 써요. 바꾼 뒤에도 바로 되돌릴 수 있어요.</p>` : ''}
         <button type="button" class="link small" data-restore="cancel">그만두기</button></div>`;
     }
+    // 아래 메뉴에서 바로 보이는 원두와 계정 화면에 두는 짧은 칸
+    function backupCard() {
+      return `<section class="block stack" id="backup-card"><h2>전체 백업</h2>
+        <p class="small soft">${backup.at ? `${esc(when(new Date(backup.at).toISOString()))}에 보관했어요.` : '원두와 기록이 이 브라우저에만 있어요. 파일로 저장해 두면 다시 불러올 수 있어요.'}</p>
+        ${backupAsk()}<button type="button" class="btn subtle" data-backup-file>전체 백업 파일 저장</button>
+        <a class="link small" href="#journal?backup=1">백업 불러오기</a></section>`;
+    }
+    const backupAsk = () => backup.asked ? `<div class="ask" role="status"><p><strong>백업 파일이 저장됐나요?</strong></p><div class="btn-row"><button type="button" class="btn main sm" data-backup-done="yes">네, 저장됐어요</button><button type="button" class="btn subtle sm" data-backup-done="no">아니요</button></div></div>` : '';
     function backupBox() {
       const undo = read(UNDO), n = ownShots().length;
       return `<section class="block stack" id="backup"><h2>전체 백업</h2>
         <p>${backup.at ? `${esc(when(new Date(backup.at).toISOString()))}에 보관했어요.` : '아직 보관한 적이 없어요.'}</p>
         <p class="small soft">지금 ${infoText({ beans: beans.length, brews: brews.length, recipes: ctx.extras().recipes.length, shots: n })}과 설정이 이 브라우저에만 있어요. 브라우저 기록을 지우면 함께 사라져요. xBloom 로그인은 백업에 담지 않아요.</p>
-        ${backup.asked ? `<div class="ask" role="status"><p><strong>백업 파일이 저장됐나요?</strong></p><div class="btn-row"><button type="button" class="btn main sm" data-backup-done="yes">네, 저장됐어요</button><button type="button" class="btn subtle sm" data-backup-done="no">아니요</button></div></div>` : ''}
+        ${backupAsk()}
         <div class="btn-row"><button type="button" class="btn ${backup.asked || !brews.length ? 'subtle' : 'main'}" data-backup-file>전체 백업 파일 저장</button>${canSend && !iphone ? '<button type="button" class="btn subtle" data-backup-send>다른 앱으로 보내기</button>' : ''}</div>
         <p class="small soft">${iphone ? '공유창에서 ‘파일에 저장’을 고르면 iCloud Drive에 둘 수 있고, 카카오톡이나 메일로 다른 기기에 보낼 수도 있어요.' : '받은 파일을 드라이브나 메일로 옮기면 다른 기기에서도 읽을 수 있어요.'}</p>
         <h3>백업 읽기</h3><p class="small soft">아이폰, 안드로이드, 컴퓨터 어디서든 이 홈페이지를 열고 백업 파일을 고르세요. Safari와 Bluefy도 저장 공간이 따로라서 이렇게 옮겨요.</p>
@@ -636,8 +667,8 @@
     function journalPage() {
       return `<header class="band plain"><div class="in"><a class="back" href="#">레시피</a><h1 tabindex="-1">추출 기록</h1>${brews.length ? '' : '<p class="soft">추출이 끝나면 물줄기와 맛이 여기에 저절로 쌓여요. 맛을 남길수록 다음 분쇄도를 더 좁혀 드려요.</p>'}
           <div class="quick-3" style="margin-top:12px"><a class="btn subtle sm" href="#monthly">한 달 결산</a><a class="btn subtle sm" href="#duel">${duel ? '맛 대결 이어하기' : '맛 대결'}</a><a class="btn subtle sm" href="#grind">분쇄 가이드</a></div></div></header>
-        <div class="in hub-grid"><div class="hub-2col"><section class="block brews">${brews.length ? `<ul>${brews.slice(0, 60).map(brewRow).join('')}</ul>` : `<p>아직 기록이 없어요.</p><div class="btn-row" style="margin-top:12px"><a class="btn main" href="#">첫 잔 내리러 가기</a></div>`}</section>
-        <div class="stack">${grindMap()}
+        <div class="in hub-grid">${unsureBox()}<div class="hub-2col"><section class="block brews">${brews.length ? `<ul>${brews.slice(0, 60).map(brewRow).join('')}</ul>` : `<p>아직 기록이 없어요.</p><div class="btn-row" style="margin-top:12px"><a class="btn main" href="#">첫 잔 내리러 가기</a></div>`}</section>
+        <div class="stack">${logBox()}${grindMap()}
         ${xbrwBox()}
         ${backupBox()}</div></div></div>`;
     }
@@ -802,12 +833,12 @@
       const s = supply(), pending = read(PENDING), asks = pending && Date.now() - pending.at < 3 * J.DAY && !form;
       const sorted = [...beans].sort((a, b) => (b === activeBean()) - (a === activeBean()) || (b.left > 0) - (a.left > 0) || Date.parse(b.boughtAt) - Date.parse(a.boughtAt));
       const stock = sorted.filter(b => b.left > 0), gone = sorted.filter(b => !(b.left > 0));
-      return `<header class="band plain"><div class="in"><div class="top-bar"><h1 tabindex="-1">원두</h1><a class="chip" href="#flavor">향미 노트</a></div></div></header><div class="in hub-grid">
+      return `<header class="band plain"><div class="in"><div class="top-bar"><h1 tabindex="-1">원두</h1><div class="btn-row"><a class="chip" href="#journal?backup=1">백업</a><a class="chip" href="#journal">추출 기록</a><a class="chip" href="#flavor">향미 노트</a></div></div></div></header><div class="in hub-grid">
         ${asks ? `<section class="ask"><p><strong>${esc(pending.name ? josa(pending.name, '을', '를') : pending.shop)}</strong>${pending.name ? '' : '에서 원두를'} 샀나요?</p><div class="btn-row"><button type="button" class="btn main sm" data-bought="yes">네, 봉투 등록</button><button type="button" class="btn subtle sm" data-bought="no">아니요</button></div></section>` : ''}
         ${readBox()}${supplyHero(s)}${beanForm()}
         <div class="hub-2col"><div class="stack">
           ${stock.length ? `<section><h2 class="sec">내 봉투</h2><ul class="bags">${stock.map(bag).join('')}</ul></section>` : ''}
-          ${rebuy()}${finder()}
+          ${backupCard()}${rebuy()}${finder()}
           ${gone.length ? `<section class="block card-details"><details><summary>다 마신 봉투 ${gone.length}개</summary><ul class="bags">${gone.map(bag).join('')}</ul></details></section>` : ''}</div>
         <section class="block"><div class="title"><h2>판매처</h2></div><input class="field" id="shop-q" type="search" placeholder="로스터리 이름 찾기" aria-label="로스터리 이름 찾기" value="${esc(shopQuery)}" style="margin-top:10px"><ul class="shop-list" id="shop-list">${shopList()}</ul>
           <label for="ship-days">주문하고 받기까지</label><select id="ship-days">${[1, 2, 3, 4, 5, 7].map(n => `<option value="${n}" ${prefs.ship === n ? 'selected' : ''}>${n}일</option>`).join('')}</select>
@@ -845,6 +876,7 @@
       if (unrated) out.push(`<li><a href="#journal?open=${unrated.id}"><strong>${esc(unrated.title)} 맛은 어땠나요?</strong><small>한 번만 눌러 주면 다음 분쇄도를 골라 드려요</small></a></li>`);
       if (['now', 'soon', 'empty'].includes(s.key)) out.push(`<li><a href="#beans"><strong>${s.key === 'empty' ? '원두가 떨어졌어요' : s.key === 'now' ? '오늘 원두를 주문하는 게 좋아요' : `${day(s.orderBy)}까지 원두를 주문하세요`}</strong><small>${s.key === 'empty' ? '다시 살 원두와 판매처를 모아 두었어요' : `${s.cups}잔 남았고 ${day(s.runsOut)}쯤 떨어져요`}</small></a></li>`);
       const mine = activeBean();
+      if (read(UNSURE)) out.unshift('<li><a href="#journal"><strong>커피가 나왔나요?</strong><small>머신이 추출 값을 보내지 않아 기록하지 못했어요</small></a></li>');
       if (mine && !mine.pick) out.push(`<li><a href="#beans?read=${mine.id}"><strong>${esc(mine.name)}에 맞는 레시피를 골라 볼까요?</strong><small>${mine.url ? '상품 정보를 읽고 골라 드려요' : '가진 레시피에서 고르거나 새로 만들어요'}</small></a></li>`);
       if (J.backupDue({ beans, brews }, backup, Date.now())) out.push('<li><a href="#journal?backup=1"><strong>기록을 보관해 둘까요?</strong><small>기록이 이 브라우저에만 있어요. 한 번 누르면 iCloud에 남겨요</small></a></li>');
       if (duel) out.push('<li><a href="#duel"><strong>맛 대결이 진행 중이에요</strong><small>마시고 투표하면 이름을 알려 드려요</small></a></li>');
@@ -981,6 +1013,11 @@
         if (how === 'undo') undoRestore(); else if (incoming) { b.disabled = true; await restore(how === 'replace'); }
         return true;
       }
+      if ((b = hit('[data-unsure]'))) {
+        const d = read(UNSURE), yes = b.dataset.unsure === 'yes'; write(UNSURE, null);
+        if (d && yes) { const brew = record(d, { status: 'done', seconds: 0, cup: null, trace: null }); openBrew = brew.id; if (live && !live.demo && !live.brewId) live.brewId = brew.id; }
+        notify(yes ? '기록했어요. 맛을 남겨 보세요' : '기록하지 않았어요'); render(); return true;
+      }
       if ((b = hit('[data-backup-done]'))) {
         const yes = b.dataset.backupDone === 'yes';
         setBackup(yes ? { at: backup.asked, asked: 0 } : { asked: 0 }); render(); notify(yes ? '보관한 날을 적어 두었어요' : '‘전체 백업 파일 저장’을 다시 눌러 주세요'); return true;
@@ -1036,6 +1073,14 @@
         setDuel({ id: newId(), a, b, aTitle: findRecipe(a).title, bTitle: findRecipe(b).title, flip: Math.random() < 0.5, brewed: [false, false], votes: [0, 0] });
         render(); return true;
       }
+      if (e.target.id === 'log-form') {
+        e.preventDefault();
+        const at = new Date(document.getElementById('log-at').value), bean = beanOf(document.getElementById('log-bean').value), base = findRecipe(document.getElementById('log-recipe').value);
+        if (!base || !(at.getTime() <= Date.now() + 60000)) { notify('지난 시각을 골라 주세요'); return true; }
+        const r = J.withSet(base, usedSet(base, bean || null));
+        const brew = record({ slug: r.slug, title: r.title, tone: toneOf(r), dose: r.config.dose, grind: r.config.grinderSize, water: r.water, planned: Math.round(total(r)), beanId: bean ? bean.id : '', beanName: bean ? bean.name : '', duel: '', at: at.toISOString() }, { status: 'done', seconds: 0, cup: null, trace: null }, document.getElementById('log-use').checked);
+        openBrew = brew.id; notify('기록했어요. 맛을 남겨 보세요'); render(); return true;
+      }
       if (e.target.id !== 'bean-form') return false;
       e.preventDefault();
       const val = id => { const n = document.getElementById(id); return n ? n.value : undefined; }, old = beanOf(form.id);
@@ -1059,6 +1104,14 @@
       if (e.target.id === 'shop-q') { shopQuery = e.target.value; document.getElementById('shop-list').innerHTML = shopList(); }
     }
     function change(e) {
+      if (e.target.id === 'brew-bean') {
+        const bean = beanOf(e.target.value), brew = brews.find(x => x.id === e.target.dataset.brew);
+        if (!bean || !brew) return true;
+        brews = brews.map(x => x === brew ? { ...x, beanId: bean.id, beanName: bean.name } : x);
+        // 지운 봉투의 잔은 새 봉투에서 쓴 것이 아니므로 남은 양을 건드리지 않는다.
+        if (!brew.beanId) beans = beans.map(b => b === bean ? { ...b, left: Math.max(0, Math.round((b.left - brew.dose) * 10) / 10) } : b);
+        save(); notify(`${bean.name}의 잔으로 옮겼어요`); render(); return true;
+      }
       if (e.target.matches('[data-bean-pick]')) { useBean(e.target.value); return true; }
       if (e.target.id === 'dial-slug') { dial = { slug: e.target.value, click: 0 }; render(); return true; }
       if (e.target.id === 'flavor-bean') { tasting = e.target.value; render(); return true; }
@@ -1091,7 +1144,7 @@
     return {
       pages: { live: livePage, journal: journalPage, beans: beansPage, duel: duelPage, monthly: monthPage, grind: grindPage, flavor: flavorPage, community: communityPage }, enter, after: () => { if (live && ctx.route().name === 'live') { const v = live.tracker.view(time()); if (v.status === 'running') paint(); else L.fill(document.querySelector('#live .server'), v.peak, live.recipe); } },
       click, submit, input, change, begin, running, stopped: () => { if (running()) { live.tracker.finish('stopped', Date.now()); end(); } },
-      askFiles, askText, tuned, versionBox, tryTaste, xbrwOpen, beanBar, todos, recent, overhead: () => J.overhead(brews),
+      askFiles, askText, tuned, versionBox, tryTaste, xbrwOpen, beanBar, backupCard, todos, recent, overhead: () => J.overhead(brews),
     };
   }
   root.BrewScreens = { create };

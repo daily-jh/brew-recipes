@@ -903,6 +903,7 @@
   const account = first => `<header class="band plain"><div class="in">${first ? `<a class="back" href="#${first.slug}">${esc(first.title)}</a>` : ''}<div class="top-bar"><h1 tabindex="-1">내 xBloom 계정</h1>${skinSwitcher('mobile-skin')}</div>
       <p class="soft">공유 링크로 레시피를 바로 가져오거나, xBloom 계정에 로그인해 내 계정의 다른 레시피까지 한 번에 대시보드로 불러올 수 있어요.</p></div></header>
     <div class="in page stack">
+      ${screens.backupCard()}
       <section class="block stack" aria-label="공유 링크 빠른 가져오기">
         <div class="title"><h2>공유 링크로 레시피 바로 가져오기</h2><span class="badge shared">로그인 불필요</span></div>
         <form id="share-import-form" class="nl-bar">

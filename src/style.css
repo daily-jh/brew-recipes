@@ -619,7 +619,7 @@ label{display:block;font-weight:650;font-size:14px;margin-bottom:5px}
 .stack>.notes,.stack>.levels,.stack>.note-list{margin-top:12px}
 
 /* 아이폰의 시각 칸은 글자 폭 아래로 줄지 않아 옆 칸을 덮는다 */
-.form-grid>*,.form-row-2>*{min-width:0}input[type="time"],input[type="date"]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%}
+.form-grid>*,.form-row-2>*{min-width:0}input[type="time"],input[type="date"],input[type="datetime-local"]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%}
 .sched-time{font-size:28px;font-weight:700;min-height:60px;text-align:center}
 .stack>.read-steps{margin-top:12px}
 
