@@ -15,6 +15,8 @@
     { value: -2, label: '많이 시어요' }, { value: -1, label: '조금 시어요' }, { value: 0, label: '딱 좋아요' },
     { value: 1, label: '조금 써요' }, { value: 2, label: '많이 써요' },
   ];
+  const STRENGTHS = [{ value: -1, label: '연해요' }, { value: 0, label: '알맞아요' }, { value: 1, label: '진해요' }];
+  const FAR_GRIND = 6; // 원래 분쇄도에서 이보다 멀어져야 하면 레시피가 원두에 맞지 않는 것으로 본다
   const tasteLabel = v => (TASTES.find(t => t.value === v) || {}).label || '';
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const restDays = roast => REST[roast] || 5;
@@ -106,6 +108,71 @@
     }
     const step = (Math.abs(last.taste) === 2 ? 5 : 3) * Math.sign(last.taste), grind = clamp(from + step, 1, 80);
     return { ...base, grind, how: grind === from ? 'limit' : 'step' };
+  }
+
+  // 다음 비율. 0.5씩 옮기되 원두량 × 비율이 정수가 되는 첫 값을 고른다(15g이면 1씩 움직인다).
+  function shiftRatio(dose, from, dir) {
+    for (let r = dir > 0 ? Math.floor(from * 2 + 1.01) / 2 : Math.ceil(from * 2 - 1.01) / 2, i = 0; i < 6; i++, r += dir / 2) if (Math.abs(dose * r - Math.round(dose * r)) < 1e-6) return r;
+    return Math.round(dose * (from + dir / 2)) / dose;
+  }
+
+  // 다음 잔에서 바꿀 것 하나. 시거나 쓰면 분쇄도, 맛은 좋은데 농도가 아쉬우면 물의 비율이다. 둘을 함께 바꾸지 않는다.
+  // base는 레시피의 처음 값 { grind, dose, ratio }. 답의 grind와 ratio는 다음 잔의 값 전부다.
+  function nextStep(brews, beanId, slug, base) {
+    const seen = brews.filter(b => b.beanId === beanId && b.slug === slug && b.grind && b.taste !== null && b.taste !== undefined).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)), last = seen.at(-1);
+    if (!last) return null;
+    // 배율을 바꿔 내린 잔의 끝수는 버린다.
+    const snap = v => Math.abs(v - base.ratio) < 0.15 ? base.ratio : Math.round(base.dose * v) / base.dose, ratioOf = b => b.dose && b.water ? snap(b.water / b.dose) : base.ratio, ratio = ratioOf(last), near = (a, b) => Math.abs(a - b) < 0.2;
+    if (last.taste !== 0) {
+      const a = nextGrind(brews, beanId, slug), far = a.how === 'step' && Math.abs(a.grind - base.grind) > FAR_GRIND;
+      return { ...a, ratio, fromRatio: ratio, ...(far ? { grind: last.grind, how: 'far' } : {}) };
+    }
+    const keep = { grind: last.grind, from: last.grind, ratio, fromRatio: ratio, taste: 0, tries: seen.length };
+    if (!last.strength) return { ...keep, how: 'keep' };
+    const next = shiftRatio(base.dose, ratio, last.strength); // 연하면 물을 줄이고 진하면 늘린다
+    const back = seen.some(b => b.taste === 0 && near(ratioOf(b), next) && (b.strength || 0) === -last.strength);
+    if (back || Math.abs(next - base.ratio) > 2.01) return { ...keep, how: 'limit' };
+    return { ...keep, ratio: next, how: last.strength < 0 ? 'less' : 'more' };
+  }
+
+  // 분쇄도와 비율만 바꾼 레시피. 첫 푸어(뜸)는 그대로 두고 나머지 푸어를 같은 비율로 늘리거나 줄인다.
+  function withSet(r, set) {
+    const c = r.config, water = set.ratio ? Math.round(c.dose * set.ratio) : r.water, grind = set.grind || c.grinderSize, hold = c.pourList.length > 1 ? 1 : 0;
+    if (water === r.water) return grind === c.grinderSize ? r : { ...r, config: { ...c, grinderSize: grind } };
+    const rest = c.pourList.slice(hold).map(p => p.volume), sum = rest.reduce((n, v) => n + v, 0), want = water - (r.water - sum);
+    if (want < rest.length) return r;
+    const exact = rest.map(v => v * want / sum), out = exact.map(Math.floor);
+    const order = exact.map((v, i) => [v - out[i], i]).sort((a, b) => b[0] - a[0]);
+    for (let k = 0, left = want - out.reduce((n, v) => n + v, 0); k < left; k++) out[order[k][1]]++;
+    return { ...r, water, config: { ...c, grinderSize: grind, grandWater: Math.round(water / c.dose * 100) / 100, pourList: c.pourList.map((p, i) => i < hold ? p : { ...p, volume: out[i - hold] }) } };
+  }
+
+  // ---- 레시피의 버전. 1은 처음 값이라 적지 않고, 바꾼 값은 2부터 쌓는다. def는 기본으로 쓰는 버전 ----
+  const sameSet = (a, b) => a.grind === b.grind && Math.abs(a.ratio - b.ratio) < 0.05;
+  const VERSION = /^[\w가-힣-]{1,80}$/;
+  function makeVersion(v, at) {
+    const grind = Math.round(num(v && v.grind, 0, 80)), ratio = Math.round(num(v && v.ratio, 0, 40) * 1000) / 1000;
+    return grind && ratio >= 4 ? { n: Math.max(2, Math.round(num(v.n, 0, 999))), grind, ratio, why: text(v.why, 120), beanName: text(v.beanName, 60), at: isoOr(v.at, at) } : null;
+  }
+  function addVersion(all, slug, set, base, at) {
+    const now = all[slug] || { def: 1, list: [] };
+    if (sameSet(set, base)) return { all, n: 1 };
+    const old = now.list.find(v => sameSet(v, set));
+    if (old) return { all, n: old.n };
+    const made = makeVersion({ ...set, n: Math.max(1, ...now.list.map(v => v.n)) + 1, at }, at);
+    // 오래된 것부터 줄이되 기본으로 정한 버전은 남긴다.
+    const list = [...now.list, made], drop = list.length > 20 ? list.find(v => v.n !== now.def) : null;
+    return { all: { ...all, [slug]: { ...now, list: list.filter(v => v !== drop) } }, n: made.n };
+  }
+  function mergeVersions(have, input, at) {
+    const out = { ...have };
+    for (const [slug, v] of Object.entries(input && typeof input === 'object' && !Array.isArray(input) ? input : {})) {
+      const rows = (v && Array.isArray(v.list) ? v.list : []).map(x => makeVersion(x, at)).filter(Boolean).slice(-20);
+      if (!VERSION.test(slug) || !rows.length) continue;
+      if (!out[slug]) { const seen = new Set(), list = rows.filter(x => !seen.has(x.n) && seen.add(x.n)); out[slug] = { def: list.some(x => x.n === v.def) ? v.def : 1, list }; continue; }
+      for (const x of rows) if (!out[slug].list.some(y => sameSet(x, y)) && out[slug].list.length < 20) out[slug] = { ...out[slug], list: [...out[slug].list, { ...x, n: Math.max(...out[slug].list.map(y => y.n)) + 1 }] };
+    }
+    return out;
   }
 
   // 계획에는 분쇄, 가열, 마지막 배수가 빠져 있다. 끝까지 잰 기록의 가운데 값으로 채운다.
@@ -234,9 +301,9 @@
       const why = [], add = (n, key) => { score += n; if (n > 0 && key) why.push({ n, key }); };
       let score = -i * 0.01;
       const mine = brews.filter(b => b.slug === r.slug), here = mine.filter(b => bean && b.beanId === bean.id && b.taste !== null);
-      const last = here[0], tuned = bean && bean.grinds[r.slug];
-      if (last && last.taste === 0) add(3, 'liked');
-      else if (last && tuned && tuned !== last.grind) add(3.5, 'retry');
+      const last = here[0], tuned = bean && bean.grinds[r.slug], ratio = bean && bean.ratios && bean.ratios[r.slug];
+      if (last && ((tuned && tuned !== last.grind && last.taste !== 0) || (ratio && last.water && Math.abs(ratio - last.water / last.dose) > 0.2))) add(3.5, 'retry');
+      else if (last && last.taste === 0) add(3, 'liked');
       else if (last) add(-1);
       else if (mine.some(b => b.taste === 0)) add(1.5, 'likedBefore');
       if (!mine.length) add(1, 'new');
@@ -288,13 +355,14 @@
   const makeAbout = a => a && ['page', 'search'].includes(a.from) ? { from: a.from, origin: text(a.origin, 80), notes: text(a.notes, 120) } : null;
   function makeBean(input, id, at) {
     const grams = num(input.grams, 0, 5000);
-    const grinds = {};
+    const grinds = {}, ratios = {};
+    for (const [k, v] of Object.entries(input.ratios && typeof input.ratios === 'object' ? input.ratios : {})) if (num(v, 4, 40)) ratios[text(k, 80)] = Math.round(num(v, 4, 40) * 1000) / 1000;
     for (const [k, v] of Object.entries(input.grinds && typeof input.grinds === 'object' ? input.grinds : {})) if (num(v, 1, 80)) grinds[text(k, 80)] = Math.round(num(v, 1, 80));
     return {
       id: text(input.id, 40) || id, name: text(input.name, 60), shop: text(input.shop, 40), url: link(input.url),
       price: Math.round(num(input.price, 0, 1000000)), grams, left: input.left === undefined ? grams : num(input.left, 0, 5000),
       roast: ROASTS.includes(input.roast) ? input.roast : '라이트', process: PROCESSES.includes(input.process) ? input.process : '워시드',
-      roastedOn: fromDate(input.roastedOn) === null ? '' : input.roastedOn, boughtAt: isoOr(input.boughtAt, at), grinds,
+      roastedOn: fromDate(input.roastedOn) === null ? '' : input.roastedOn, boughtAt: isoOr(input.boughtAt, at), grinds, ratios,
       about: makeAbout(input.about), pick: input.pick && input.pick.slug ? { slug: text(input.pick.slug, 80), why: text(input.pick.why, 300) } : null,
     };
   }
@@ -306,7 +374,7 @@
       id: text(b.id, 40), at: isoOr(b.at, new Date(0).toISOString()), slug: text(b.slug, 80), title: text(b.title, 80), tone: text(b.tone, 12),
       beanId: text(b.beanId, 40), beanName: text(b.beanName, 60), dose: num(b.dose, 0, 40), grind: num(b.grind, 0, 80), water: num(b.water, 0, 2000),
       cup: b.cup === null || b.cup === undefined ? null : num(b.cup, 0, 2000), seconds: num(b.seconds, 0, 7200), planned: num(b.planned, 0, 7200),
-      status: ['done', 'stopped', 'lost'].includes(b.status) ? b.status : 'lost', taste, again: b.again === true, duel: text(b.duel, 40), trace,
+      status: ['done', 'stopped', 'lost'].includes(b.status) ? b.status : 'lost', taste, strength: STRENGTHS.some(s => s.value === b.strength) ? b.strength : null, again: b.again === true, duel: text(b.duel, 40), trace,
     };
   }
 
@@ -319,7 +387,7 @@
   // 보관 파일도 같은 형식에 레시피, 링크, 설정을 더한 것이다. 로그인 토큰은 부르는 쪽에서 넘기지 않는다.
   const exportText = data => JSON.stringify({
     format: 'jh-brew-journal', version: 1, beans: data.beans, brews: data.brews, duels: data.duels || [],
-    ...(data.extras ? { savedAt: data.at, recipes: data.extras.recipes, links: data.extras.links, brewed: data.extras.brewed, settings: data.extras.settings } : {}),
+    ...(data.extras ? { savedAt: data.at, recipes: data.extras.recipes, links: data.extras.links, brewed: data.extras.brewed, versions: data.extras.versions, settings: data.extras.settings } : {}),
   });
 
   // 파일에서 온 레시피. 숫자는 고치지 않고, 화면이나 머신이 다룰 수 없는 값이 있으면 통째로 버린다.
@@ -360,7 +428,7 @@
       if (url && !(links[slug] && links[slug].url)) links[slug] = { url, verified: l.verified === true, fingerprint: l.fingerprint ? text(l.fingerprint, 40) : null, result: null, at: isoOr(l.at, null) };
       if (typeof done === 'string' && !brewed[slug]) brewed[slug] = text(done, 40);
     }
-    return { recipes: [...have.recipes, ...recipes], links, brewed, settings: obj(input.settings), addedRecipes: recipes.length, skipped };
+    return { recipes: [...have.recipes, ...recipes], links, brewed, versions: mergeVersions(have.versions || {}, input.versions, new Date(0).toISOString()), settings: obj(input.settings), addedRecipes: recipes.length, skipped };
   }
 
   // 일주일 넘게 보관하지 않았고 그 뒤로 새 기록이 있을 때만 알린다. 한 번 들어와 보면 다시 일주일을 쉰다.
@@ -387,7 +455,7 @@
   }
 
   root.BrewJournal = {
-    DAY, ROASTS, PROCESSES, TASTES, tasteLabel, restDays, freshness, pace, supply, cupPrice, rank, favorite, nextGrind,
+    DAY, ROASTS, PROCESSES, TASTES, STRENGTHS, tasteLabel, restDays, freshness, pace, supply, cupPrice, rank, favorite, nextGrind, nextStep, shiftRatio, withSet, addVersion, mergeVersions,
     overhead, startFor, trim, makeBean, makeBrew, makeDuel, makeRecipe, exportText, merge, mergeExtras, backupDue,
     fit, makeAbout, bagPrompt, parseBag, measure, diagnose, monthOf, month, recommend, standings,
   };
