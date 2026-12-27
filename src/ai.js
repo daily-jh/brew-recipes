@@ -81,44 +81,41 @@
   }
 
   // 상품 페이지를 읽고, 있는 레시피에서 고르거나 새로 만들게 한다. 답은 parseBeanAnswer 가 읽는다.
+  // 링크에 실어 보내므로 짧게 쓴다.
   function buildReadPrompt(bean, recipes) {
     const lines = recipes.map(r => {
       const c = r.config;
-      return `- ${r.slug}: ${r.title}${r.ice ? ` (아이스, 얼음 ${r.ice}g)` : ''}, 원두 ${c.dose}g, 물 ${r.water}ml, 분쇄도 ${c.grinderSize}, RPM ${c.rpm}, 푸어 ${c.pourList.map(p => `${p.volume}ml ${p.temperature}°C ${p.flowRate}ml/s 쉬기 ${p.pausing}초`).join(' / ')}`;
+      return `- ${r.slug}: ${r.title}${r.ice ? `, 얼음 ${r.ice}g` : ''}, 원두 ${c.dose}g, 분쇄도 ${c.grinderSize}, ${c.rpm}rpm, ${c.pourList.map(p => `${p.volume}ml/${p.temperature}°C/${p.pausing}초`).join(' ')}`;
     });
     return [
-      '커피 원두의 상품 페이지를 직접 열어 읽고, xBloom Studio(자동 푸어오버 머신)로 내릴 레시피를 골라 주세요.',
+      '커피 원두 상품 페이지를 열어 읽고 xBloom Studio(자동 푸어오버 머신) 레시피를 골라 줘.',
+      `원두: ${bean.name} / ${bean.shop || '판매처 모름'} / ${bean.roast}, ${bean.process} (페이지와 다르면 페이지가 맞음)`,
+      `주소: ${bean.url || '없음'}`,
       '',
-      '[원두]',
-      `- 이름: ${bean.name}`,
-      `- 판매처: ${bean.shop || '모름'}`,
-      `- 상품 주소: ${bean.url || '없음'}`,
-      `- 내가 적은 값: ${bean.roast}, ${bean.process} (페이지와 다르면 페이지가 맞아요)`,
+      '1. 주소가 안 열리면 이름으로 검색해. 모르는 값은 빈칸으로 두고 짐작하지 마. from은 페이지를 읽었으면 page, 검색이면 search, 둘 다 아니면 none.',
+      '2. 내 레시피 중 맞는 게 있으면(분쇄도만 바꿔도 됨) pick.recipe에 콜론 앞 이름, pick.grind에 분쇄도, recipe는 null.',
+      '3. 없을 때만 pick.recipe를 비우고 recipe를 새로 만들어.',
+      '4. pick.why는 고른 까닭을 쉬운 한국어 두 문장으로.',
       '',
-      '[할 일]',
-      '1. 상품 주소를 열어 산지, 품종, 가공, 배전도, 컵 노트, 로스터가 권하는 추출법을 읽으세요. 열리지 않으면 판매처와 이름으로 검색하세요.',
-      '2. 읽지 못한 값은 빈 문자열로 두고 짐작하지 마세요. from에는 페이지를 실제로 읽었으면 page, 검색으로 찾았으면 search, 둘 다 못 했으면 none을 쓰세요.',
-      '3. 아래 [내 레시피]에 이 원두와 맞는 것이 있으면 pick.recipe에 그 앞의 이름을 그대로 쓰고 recipe는 null로 두세요. 분쇄도만 바꾸면 맞을 때도 이렇게 하고 pick.grind에 숫자를 쓰세요.',
-      '4. 맞는 것이 없을 때만 pick.recipe를 빈 문자열로 두고 recipe에 새 레시피를 만드세요.',
-      '5. pick.why에는 이 원두의 어떤 점 때문에 골랐는지 쉬운 한국어 두 문장으로 쓰세요.',
-      '',
-      '[내 레시피]',
+      '내 레시피 (푸어는 물/온도/쉬는 시간)',
       ...lines,
       '',
-      '[답] 아래 JSON 하나만 코드블록으로 답하세요.',
-      '```json',
-      JSON.stringify({
-        from: 'page | search | none',
-        bean: { name: '', shop: '', roast: '라이트 | 미디엄-라이트 | 미디엄 | 미디엄-다크 | 다크', process: '워시드 | 내추럴 | 허니 | 무산소 발효 | 디카페인 | 블렌드', origin: '산지와 품종', notes: '컵 노트' },
-        pick: { recipe: '', grind: 0, why: '' },
-        recipe: {
-          title: '원두 이름 (HOT)', ice: 0, notes: ['추출 팁 한 줄'],
-          config: { theName: '원두 이름 · AI', dose: 15, grinderSize: 60, rpm: 80, pourList: [{ volume: 45, temperature: 93, flowRate: 3.5, pattern: 3, pausing: 30, isEnableVibrationBefore: 1, isEnableVibrationAfter: 2 }] },
-        },
-      }, null, 2),
-      '```',
-      ...LIMITS,
+      '답은 이 JSON 하나만 코드블록으로:',
+      '{"from":"","bean":{"name":"","shop":"","roast":"라이트|미디엄-라이트|미디엄|미디엄-다크|다크","process":"워시드|내추럴|허니|무산소 발효|디카페인|블렌드","origin":"산지, 품종","notes":"컵 노트"},"pick":{"recipe":"","grind":0,"why":""},"recipe":{"title":"","ice":0,"notes":[""],"config":{"theName":"","dose":15,"grinderSize":60,"rpm":80,"pourList":[{"volume":45,"temperature":93,"flowRate":3.5,"pattern":3,"pausing":30}]}}}',
+      '한계: 온도 40~95, 유속 3.0~3.5, 분쇄도 1~80, rpm 60~120(10단위), 푸어 2개 이상, 원두 정수 g, pattern 1 중앙 2 원형 3 나선, 마지막 pausing 0',
     ].join('\n');
+  }
+
+  // Claude와 ChatGPT는 q에 넣은 글을 입력칸에 채워 준다. Gemini는 그런 주소가 없어 복사한 글을 붙여 넣는다.
+  const APPS = [
+    { key: 'claude', name: 'Claude', url: 'https://claude.ai/new', q: true },
+    { key: 'chatgpt', name: 'ChatGPT', url: 'https://chatgpt.com/', q: true },
+    { key: 'gemini', name: 'Gemini', url: 'https://gemini.google.com/app', q: false },
+  ];
+  const MAX_LINK = 12000; // 너무 긴 주소는 서버가 거절한다. 넘으면 비워서 열고 복사한 글을 붙여 넣는다
+  function askLink(key, prompt) {
+    const app = APPS.find(a => a.key === key), full = `${app.url}?q=${encodeURIComponent(prompt)}`;
+    return app.q && full.length <= MAX_LINK ? { app, href: full, filled: true } : { app, href: app.url, filled: false };
   }
 
   // 고른 레시피가 정말 있는지, 새 레시피를 머신이 받는지(check)까지 본 뒤에만 돌려준다.
@@ -387,6 +384,8 @@
     TASTES,
     buildBeanPrompt,
     buildReadPrompt,
+    APPS,
+    askLink,
     parseBeanAnswer,
     buildConsultPrompt,
     parseRecipeInput,

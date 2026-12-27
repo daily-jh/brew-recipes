@@ -117,7 +117,7 @@ const check = c => { require('../src/ble.js'); globalThis.BrewBLE.buildRecipeFra
 
 test('읽기 요청에 상품 주소와 가진 레시피의 값이 모두 들어간다', () => {
   const ask = globalThis.BrewAI.buildReadPrompt({ name: '우일라', shop: '모모스커피', url: 'https://shop.example/1', roast: '라이트', process: '워시드' }, MINE);
-  assert.ok(ask.includes('https://shop.example/1') && ask.includes('짐작하지'));
+  assert.ok(ask.includes('https://shop.example/1') && ask.includes('짐작하지 마'));
   for (const r of MINE) assert.ok(ask.includes(`- ${r.slug}: ${r.title}`));
 });
 
@@ -136,4 +136,17 @@ test('새 레시피는 머신이 받는 값인지 확인하고, 계정의 이름
   assert.equal(got.recipe.water, 225); assert.equal(got.slug, got.recipe.slug);
   assert.notEqual(got.recipe.config.theName, MINE[0].config.theName);
   assert.throws(() => parseBeanAnswer(answer({ recipe: { title: 'x', config } }), MINE, () => { throw new Error('비율'); }), /비율/);
+});
+
+test('AI 앱 링크에 질문을 싣고, 너무 길거나 Gemini면 비워서 연다', () => {
+  const { askLink, APPS, buildReadPrompt } = globalThis.BrewAI;
+  assert.deepEqual(APPS.map(a => a.key), ['claude', 'chatgpt', 'gemini']);
+  const ask = buildReadPrompt({ name: '에티오피아 예가체프 아리차 내추럴 G1', shop: '모모스커피', url: 'https://shop.example/p?a=1&b=2', roast: '라이트', process: '내추럴' }, MINE);
+  for (const key of ['claude', 'chatgpt']) {
+    const { href, filled } = askLink(key, ask);
+    assert.ok(filled && href.length < 8000, `${href.length}`);
+    assert.equal(new URL(href).searchParams.get('q'), ask);
+  }
+  assert.deepEqual([askLink('gemini', ask).href, askLink('gemini', ask).filled], ['https://gemini.google.com/app', false]);
+  assert.deepEqual([askLink('claude', '가'.repeat(3000)).href, askLink('claude', '가'.repeat(3000)).filled], ['https://claude.ai/new', false]);
 });
