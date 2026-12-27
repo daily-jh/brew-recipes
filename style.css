@@ -578,3 +578,16 @@ label{display:block;font-weight:650;font-size:14px;margin-bottom:5px}
   .hero-main .btn.main{width:100%}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+.read-steps{margin:0;padding-left:20px;list-style:decimal;display:grid;gap:6px}
+.read-steps .link{display:inline;padding:0;min-height:0}
+.shots{display:grid;gap:10px}
+.shots ul{display:flex;gap:8px;overflow-x:auto;margin:0;padding:0;list-style:none}
+.shots li{flex:none}
+.shots li button{display:block;padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:none;cursor:pointer}
+.shots li button[aria-expanded=true]{border-color:var(--green)}
+.shots li img{display:block;width:64px;height:88px;object-fit:cover;object-position:top}
+.shot-big{display:block;width:100%;height:auto;border-radius:10px}
+.shots label{position:relative}
+.shots input{position:absolute;inset:0;opacity:0;font-size:0;cursor:pointer}
+.shots label:focus-within{outline:2px solid var(--green);outline-offset:2px}
