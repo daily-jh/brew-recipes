@@ -360,7 +360,9 @@
       if (url && !(links[slug] && links[slug].url)) links[slug] = { url, verified: l.verified === true, fingerprint: l.fingerprint ? text(l.fingerprint, 40) : null, result: null, at: isoOr(l.at, null) };
       if (typeof done === 'string' && !brewed[slug]) brewed[slug] = text(done, 40);
     }
-    return { recipes: [...have.recipes, ...recipes], links, brewed, settings: obj(input.settings), addedRecipes: recipes.length, skipped };
+    // 분쇄 가이드에서 원두 없이 정한 분쇄도. 있는 레시피의 1~80 정수만 받는다.
+    const grinds = Object.fromEntries(Object.entries(obj(input.grinds)).filter(([slug, g]) => taken.has(slug) && Number.isInteger(g) && g >= 1 && g <= 80));
+    return { recipes: [...have.recipes, ...recipes], links, brewed, grinds, settings: obj(input.settings), addedRecipes: recipes.length, skipped };
   }
 
   // 일주일 넘게 보관하지 않았고 그 뒤로 새 기록이 있을 때만 알린다. 한 번 들어와 보면 다시 일주일을 쉰다.

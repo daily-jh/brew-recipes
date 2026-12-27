@@ -1,8 +1,8 @@
 // 실시간 추출(#live), 추출 기록(#journal), 원두(#beans) 화면과 그 저장값.
 // app.js 가 BrewScreens.create(ctx)로 만들고, 화면을 그릴 때와 눌렀을 때 불러 준다.
 (function (root) {
-  const J = root.BrewJournal, L = root.BrewLive, AI = root.BrewAI, S = root.BrewShots, C = root.BrewCommunity;
-  const BEANS = 'brew-beans', BREWS = 'brew-journal', PREFS = 'brew-bean-prefs', PENDING = 'brew-pending-buy', DRAFT = 'brew-live', DUELS = 'brew-duels', DUEL = 'brew-duel', READING = 'brew-reading', BACKUP = 'brew-backup';
+  const J = root.BrewJournal, L = root.BrewLive, AI = root.BrewAI, S = root.BrewShots, G = root.BrewGrind, C = root.BrewCommunity;
+  const BEANS = 'brew-beans', BREWS = 'brew-journal', PREFS = 'brew-bean-prefs', PENDING = 'brew-pending-buy', DRAFT = 'brew-live', DUELS = 'brew-duels', DUEL = 'brew-duel', READING = 'brew-reading', GRINDS = 'brew-grinds', BACKUP = 'brew-backup';
   const SAVER = '브루 보관'; // 아이폰 단축어 이름. 화면의 안내와 같아야 한다
   const naver = q => `https://search.naver.com/search.naver?query=${encodeURIComponent(q)}`;
   const won = n => `${n.toLocaleString('ko-KR')}원`;
@@ -41,9 +41,22 @@
     const cupsLeft = (b, dose = 15) => Math.floor(b.left / dose);
     const supply = () => J.supply(beans, brews, Date.now(), { shipDays: prefs.ship });
 
-    // 지금 쓰는 원두에 맞춰 둔 분쇄도가 있으면 레시피에 얹는다. 원본 레시피는 그대로다.
+    // 맞춰 둔 분쇄도가 있으면 레시피에 얹는다. 원본 레시피는 그대로다.
+    // 지금 쓰는 원두에 맞춘 값이 먼저고, 없으면 원두 없이 레시피에만 정해 둔 값을 쓴다.
+    let ownGrinds = { ...(read(GRINDS) || {}) };
+    const grindHolder = slug => { const b = activeBean(); return b && b.grinds[slug] ? b : null; };
+    function setGrind(slug, g) {
+      const b = activeBean();
+      if (b) patchBean(b.id, { grinds: { ...b.grinds, [slug]: g } });
+      else { ownGrinds = { ...ownGrinds, [slug]: g }; write(GRINDS, ownGrinds); }
+    }
+    function dropGrind(slug) {
+      const b = grindHolder(slug), { [slug]: _, ...rest } = b ? b.grinds : ownGrinds;
+      if (b) patchBean(b.id, { grinds: rest });
+      if (!b || ownGrinds[slug]) { const { [slug]: __, ...own } = ownGrinds; ownGrinds = own; write(GRINDS, ownGrinds); }
+    }
     function tuned(r) {
-      const b = r && activeBean(), g = b && b.grinds[r.slug];
+      const b = r && grindHolder(r.slug), g = r && (b ? b.grinds[r.slug] : ownGrinds[r.slug]);
       return g && g !== r.config.grinderSize ? { ...r, tunedFrom: r.config.grinderSize, config: { ...r.config, grinderSize: g } } : r;
     }
 
@@ -280,6 +293,62 @@
         <p class="versus-key"><span class="k-good">딱 좋았어요</span><span class="k-sour">시었어요</span><span class="k-bitter">썼어요</span></p></section>` : '';
     }
 
+    // ---- 분쇄 가이드 ----
+    let dial = null, other = { key: 'um', value: '' }; // 고르는 중인 { slug, click } 와 바꿔 볼 다른 그라인더
+    const signed = n => `${n > 0 ? '+' : ''}${n}`;
+    function dialNow() {
+      if (!dial || !findRecipe(dial.slug)) { const r = findRecipe(read('brew-last')) || ctx.recipes()[0]; dial = { slug: r.slug, click: 0 }; }
+      const base = findRecipe(dial.slug), now = tuned(base).config.grinderSize;
+      if (!dial.click) dial.click = now;
+      return { base, now, original: base.config.grinderSize };
+    }
+    function dialView() {
+      const { now, original } = dialNow(), c = dial.click, z = G.zone(c), d = c - original, um = G.toMicron(c);
+      const diff = d ? `레시피의 ${original}보다 ${Math.abs(d)}단계(약 ${Math.abs(um - G.toMicron(original))}µm) ${d < 0 ? '가늘어요' : '굵어요'}` : '레시피에 적힌 분쇄도예요';
+      const b = activeBean();
+      return `<p class="dial-num"><strong>${c}</strong><span>약 ${um.toLocaleString('ko-KR')}µm</span></p>
+        <p><strong>${z.name}</strong> 굵기. ${z.note}</p><p class="small soft">${diff}. ${c < now ? '지금보다 진하고 쓴맛 쪽으로 가요.' : c > now ? '지금보다 가볍고 신맛 쪽으로 가요.' : ''}</p>
+        ${c === now ? `<p class="small soft">${b ? `${esc(josa(b.name, '은', '는'))} 이 분쇄도로 내려요.` : '다음 잔은 이 분쇄도로 내려요.'}</p>` : `<button type="button" class="btn main" data-dial-save>다음 잔부터 분쇄도 ${c}</button>`}`;
+    }
+    function otherView() {
+      const hit = other.value === '' ? null : other.key === 'um' ? G.fromMicron(other.value) : G.convert(other.key, other.value), g = G.grinder(other.key);
+      if (other.value === '') return `<p class="small soft">${g ? `${g.min}부터 ${g.max}까지 넣을 수 있어요.` : '커피 가게나 레시피에 적힌 µm 값을 넣으세요.'}</p>`;
+      if (!hit) return `<p class="small warn">${g ? `${g.name}의 ${g.unit}은 ${g.min}부터 ${g.max}까지예요.` : '0보다 큰 숫자를 넣어 주세요.'}</p>`;
+      return `<p>xBloom <strong>${hit.click}</strong>단계${g ? `, 약 ${hit.um}µm` : `가 가장 가까워요 (약 ${G.toMicron(hit.click)}µm)`}</p>
+        ${hit.out ? `<p class="small warn">xBloom이 갈 수 있는 굵기보다 ${hit.out === 'fine' ? '가늘어서 가장 가는' : '굵어서 가장 굵은'} 단계로 골랐어요.</p>` : ''}
+        <button type="button" class="btn" data-dial-to="${hit.click}">위 눈금을 ${josa(String(hit.click), '으로', '로')} 옮기기</button>`;
+    }
+    const sameView = () => G.GRINDERS.map(g => { const v = G.settingFor(g.key, dial.click); return `<li><span>${g.name}</span><strong>${v === null ? '범위 밖' : `${v}${g.unit === '클릭' ? '클릭' : ''}`}</strong></li>`; }).join('');
+    function dialMarks() {
+      const b = activeBean(), mine = brews.filter(x => x.slug === dial.slug && x.grind && x.taste !== null && !hidden(x) && x.beanId === (b ? b.id : '')).slice(0, 5);
+      const next = b && J.nextGrind(brews, b.id, dial.slug);
+      return mine.length ? `<section class="block stack"><h2>${b ? `${esc(josa(b.name, '으로', '로'))} 내린 잔` : '이 레시피로 내린 잔'}</h2><ul class="grind-same">${mine.map(x => `<li><span>분쇄도 ${x.grind} (약 ${G.toMicron(x.grind)}µm)</span><strong>${J.tasteLabel(x.taste)}</strong></li>`).join('')}</ul>
+        ${next ? `<button type="button" class="btn subtle" data-dial-to="${next.grind}">맛 기록이 고른 ${next.grind} 보기</button>` : ''}</section>` : '';
+    }
+    function grindPage() {
+      const { base } = dialNow(), g = G.grinder(other.key);
+      return `<header class="band plain"><div class="in"><a class="back" href="#${esc(base.slug)}">${esc(base.title)}</a><h1 tabindex="-1">분쇄 가이드</h1></div></header><div class="in hub-grid"><div class="hub-2col"><div class="stack">
+        <section class="block stack" id="dial"><div><label for="dial-slug">레시피</label><select id="dial-slug">${ctx.recipes().map(r => `<option value="${esc(r.slug)}" ${r.slug === base.slug ? 'selected' : ''}>${esc(r.title)}</option>`).join('')}</select></div>
+          <div id="dial-out" class="stack" aria-live="polite">${dialView()}</div>
+          <input type="range" id="dial-click" min="${G.MIN}" max="${G.MAX}" step="1" value="${dial.click}" aria-label="분쇄도 단계">
+          <p class="supply-key" aria-hidden="true"><span>가늘게 1</span><span>80 굵게</span></p>
+          <div class="btn-row dial-steps">${[-3, -1, 1, 3].map(n => `<button type="button" class="btn subtle" data-dial-step="${n}" aria-label="${Math.abs(n)}단계 ${n < 0 ? '가늘게' : '굵게'}">${signed(n)}</button>`).join('')}</div>
+          <p class="small soft">한 단계는 약 ${Math.round(G.STEP)}µm예요. 시거나 묽으면 2~3단계 가늘게, 쓰거나 떫으면 2~3단계 굵게 해 보세요.</p></section>
+        ${dialMarks()}</div><div class="stack">
+        <section class="block stack"><h2>µm나 다른 그라인더 값 바꾸기</h2>
+          <div class="form-row-2"><div><label for="other-key">기준</label><select id="other-key"><option value="um" ${g ? '' : 'selected'}>굵기 (µm)</option>${G.GRINDERS.map(x => `<option value="${x.key}" ${x.key === other.key ? 'selected' : ''}>${x.name}</option>`).join('')}</select></div>
+          <div><label for="other-value">${g ? g.unit : 'µm'}</label><input class="field" id="other-value" type="number" inputmode="decimal" step="${g ? g.step : 1}" min="${g ? g.min : 1}" value="${esc(other.value)}" placeholder="예: ${g ? g.start : 800}"></div></div>
+          <div id="other-out" class="stack" aria-live="polite">${otherView()}</div></section>
+        <section class="block stack"><h2>같은 굵기의 다른 그라인더</h2><ul class="grind-same" id="same-out">${sameView()}</ul></section>
+        <section class="block stack"><h2>굵기별 쓰임</h2><ul class="grind-same">${G.ZONES.map(z => `<li><span>${z.name}</span><strong>${z.from}~${z.to}<small>${G.toMicron(z.from)}~${G.toMicron(z.to)}µm</small></strong></li>`).join('')}</ul>
+          <p class="small soft">µm와 다른 그라인더 값은 어림이에요. 원두, 볶은 정도, 날의 영점에 따라 달라지고 자료마다 드립 범위도 달라요. 시작점으로 쓰고 맛으로 맞춰 주세요.</p></section></div></div></div>`;
+    }
+    function moveDial(click) {
+      dial.click = Math.min(G.MAX, Math.max(G.MIN, click));
+      document.getElementById('dial-click').value = dial.click;
+      document.getElementById('dial-out').innerHTML = dialView(); document.getElementById('same-out').innerHTML = sameView();
+    }
+
     // ---- 커뮤니티 레시피 ----
     const comm = { rows: null, error: '', query: '', busy: '', beanId: '', fail: '' };
     const commBean = () => beanOf(comm.beanId) || activeBean();
@@ -327,7 +396,7 @@
     }
 
     // ---- 보관과 되돌리기 ----
-    const backupText = () => J.exportText({ beans, brews, duels, at: nowIso(), extras: { ...ctx.extras(), settings: { ...ctx.extras().settings, ship: prefs.ship, active: prefs.active } } });
+    const backupText = () => J.exportText({ beans, brews, duels, at: nowIso(), extras: { ...ctx.extras(), grinds: ownGrinds, settings: { ...ctx.extras().settings, ship: prefs.ship, active: prefs.active } } });
     function backupBox() {
       return `<section class="block stack" id="backup"><h2>기록 보관</h2>
         <p>${backup.at ? `${esc(when(new Date(backup.at).toISOString()))}에 보관했어요.` : '아직 보관한 적이 없어요.'}</p>
@@ -352,6 +421,7 @@
       try {
         const empty = !beans.length && !brews.length, out = J.merge({ beans, brews, duels }, raw, nowIso()), more = ctx.restore(raw, empty);
         beans = out.beans; brews = out.brews; duels = out.duels; write(DUELS, duels); save();
+        ownGrinds = { ...more.grinds, ...ownGrinds }; write(GRINDS, ownGrinds);
         const s = more.settings; // 설정은 아직 아무 기록도 없는 브라우저에서만 옮긴다
         if (empty && [1, 2, 3, 4, 5, 7].includes(s.ship)) setPrefs({ ship: s.ship });
         if (empty && beanOf(s.active)) setPrefs({ active: s.active });
@@ -363,7 +433,7 @@
 
     function journalPage() {
       return `<header class="band plain"><div class="in"><a class="back" href="#">레시피</a><h1 tabindex="-1">추출 기록</h1>${brews.length ? '' : '<p class="soft">추출이 끝나면 물줄기와 맛이 여기에 저절로 쌓여요. 맛을 남길수록 다음 분쇄도를 더 좁혀 드려요.</p>'}
-          <div class="btn-row" style="margin-top:12px"><a class="btn subtle" href="#monthly">한 달 결산</a><a class="btn subtle" href="#duel">${duel ? '맛 대결 이어하기' : '맛 대결'}</a></div></div></header>
+          <div class="btn-row" style="margin-top:12px"><a class="btn subtle" href="#monthly">한 달 결산</a><a class="btn subtle" href="#duel">${duel ? '맛 대결 이어하기' : '맛 대결'}</a><a class="btn subtle" href="#grind">분쇄 가이드</a></div></div></header>
         <div class="in hub-grid"><div class="hub-2col"><section class="block brews">${brews.length ? `<ul>${brews.slice(0, 60).map(brewRow).join('')}</ul>` : `<p>아직 기록이 없어요.</p><div class="btn-row" style="margin-top:12px"><a class="btn main" href="#">첫 잔 내리러 가기</a></div>`}</section>
         <div class="stack">${grindMap()}
         ${backupBox()}</div></div></div>`;
@@ -556,7 +626,7 @@
       if (!brews.length) return '';
       return `<section class="block recent"><div class="title"><h2>최근에 내린 커피</h2><a class="see" href="#journal">모두 보기</a></div><ul>${brews.slice(0, 3).map(b => `<li data-tone="${esc(hidden(b) ? 'roast' : b.tone || 'roast')}"><a href="#journal?open=${b.id}"><span><strong><i class="dot" aria-hidden="true"></i>${esc(nameOf(b))}</strong><small>${esc(when(b.at))}</small></span><b class="t${b.taste === 0 ? ' good' : ''}">${verdict(b)}</b></a></li>`).join('')}</ul></section>`;
     }
-    const tunedNote = r => r.tunedFrom ? `<p class="tuned">${esc(activeBean().name)}에 맞춰 분쇄도를 ${r.tunedFrom}에서 ${r.config.grinderSize}로 바꿨어요. <button type="button" class="link small" data-untune="${esc(r.slug)}">되돌리기</button></p>` : '';
+    const tunedNote = r => r.tunedFrom ? `<p class="tuned">${grindHolder(r.slug) ? `${esc(activeBean().name)}에 맞춰 ` : ''}분쇄도를 ${r.tunedFrom}에서 ${r.config.grinderSize}로 바꿨어요. <button type="button" class="link small" data-untune="${esc(r.slug)}">되돌리기</button></p>` : '';
 
     const FIELD = { name: ['bf-name', '이름'], shop: ['bf-shop', '판매처'], grams: ['bf-grams', '용량'], roastedOn: ['bf-roasted', '볶은 날'], roast: ['bf-roast', '배전도'], process: ['bf-process', '가공'], price: ['bf-price', '가격'] };
     // 읽은 칸만 채우고 저장은 사용자가 확인한 뒤에 한다.
@@ -607,8 +677,15 @@
         const brew = brews.find(x => x.id === b.dataset.brew), bean = brew && beanOf(brew.beanId), g = Number(b.dataset.setGrind);
         if (bean) { patchBean(bean.id, { grinds: { ...bean.grinds, [brew.slug]: g } }); notify(`${josa(bean.name, '은', '는')} 다음 잔부터 분쇄도 ${g}로 내려요`); render(); } return true;
       }
+      if ((b = hit('[data-dial-step]'))) { moveDial(dial.click + Number(b.dataset.dialStep)); return true; }
+      if ((b = hit('[data-dial-to]'))) { moveDial(Number(b.dataset.dialTo)); document.getElementById('dial').scrollIntoView({ block: 'start' }); return true; }
+      if (hit('[data-dial-save]')) {
+        const { original } = dialNow(), c = dial.click;
+        if (c === original) dropGrind(dial.slug); else setGrind(dial.slug, c);
+        notify(`${findRecipe(dial.slug).title}, 다음 잔부터 분쇄도 ${josa(String(c), '으로', '로')} 내려요`); render(); return true;
+      }
       if ((b = hit('[data-untune]'))) {
-        const bean = activeBean(); if (bean) { const { [b.dataset.untune]: _, ...grinds } = bean.grinds; patchBean(bean.id, { grinds }); notify('레시피의 원래 분쇄도로 되돌렸어요'); render(); } return true;
+        dropGrind(b.dataset.untune); dial = null; notify('레시피의 원래 분쇄도로 되돌렸어요'); render(); return true;
       }
       if ((b = hit('[data-open-brew]'))) { openBrew = openBrew === b.dataset.openBrew ? '' : b.dataset.openBrew; render(); view(`[data-open-brew="${b.dataset.openBrew}"]`)?.focus({ preventScroll: true }); return true; }
       if ((b = hit('[data-again]'))) { brews = brews.map(x => x.id === b.dataset.again ? { ...x, again: !x.again } : x); save(); render(); return true; }
@@ -707,10 +784,14 @@
       return true;
     }
     function input(e) {
+      if (e.target.id === 'dial-click') { moveDial(Number(e.target.value)); return; }
+      if (e.target.id === 'other-value') { other.value = e.target.value; document.getElementById('other-out').innerHTML = otherView(); return; }
       if (e.target.id === 'comm-q') { comm.query = e.target.value; document.getElementById('comm-found').innerHTML = commFound(); }
       if (e.target.id === 'shop-q') { shopQuery = e.target.value; document.getElementById('shop-list').innerHTML = shopList(); }
     }
     function change(e) {
+      if (e.target.id === 'dial-slug') { dial = { slug: e.target.value, click: 0 }; render(); return true; }
+      if (e.target.id === 'other-key') { other = { key: e.target.value, value: '' }; render(); return true; }
       if (e.target.dataset.shotAdd) { addShots(e.target); return true; }
       if (e.target.id === 'journal-file') { const f = e.target.files[0]; if (f) f.text().then(restore, () => notify('파일을 읽지 못했어요')); return true; }
       if (e.target.id === 'ship-days') { setPrefs({ ship: Number(e.target.value) }); render(); return true; } return false;
@@ -718,6 +799,7 @@
 
     const running = () => Boolean(live && !live.demo && live.tracker.view(Date.now()).status === 'running');
     function enter({ name, params }) {
+      if (name === 'grind' && findRecipe(params.recipe)) dial = { slug: params.recipe, click: 0 };
       if (name === 'journal' && params.open) openBrew = params.open;
       if (name === 'journal' && params.backup) { setBackup({ seen: Date.now() }); setTimeout(() => document.getElementById('backup')?.scrollIntoView({ block: 'start' })); }
       if (name === 'community') { if (beanOf(params.bean)) comm.beanId = params.bean; comm.fail = ''; openCommunity(); }
@@ -732,7 +814,7 @@
     if (draft && draft.slug) { record(draft, { status: 'lost', seconds: 0, cup: null, trace: null }); write(DRAFT, null); }
 
     return {
-      pages: { live: livePage, journal: journalPage, beans: beansPage, duel: duelPage, monthly: monthPage, community: communityPage }, enter, after: () => { if (live && ctx.route().name === 'live') { const v = live.tracker.view(time()); if (v.status === 'running') paint(); else L.fill(document.querySelector('#live .server'), v.peak, live.recipe); } },
+      pages: { live: livePage, journal: journalPage, beans: beansPage, duel: duelPage, monthly: monthPage, grind: grindPage, community: communityPage }, enter, after: () => { if (live && ctx.route().name === 'live') { const v = live.tracker.view(time()); if (v.status === 'running') paint(); else L.fill(document.querySelector('#live .server'), v.peak, live.recipe); } },
       click, submit, input, change, begin, running, stopped: () => { if (running()) { live.tracker.finish('stopped', Date.now()); end(); } },
       askFiles, askText, tuned, tunedNote, beanLine, todos, recent, overhead: () => J.overhead(brews),
     };
