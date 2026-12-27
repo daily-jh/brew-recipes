@@ -17,3 +17,7 @@ test('코드가 찾는 id가 화면 어딘가에 있다', () => {
   const missing = wanted.filter(id => !all.includes(`id="${id}"`) && !all.includes(`'${id}'}"`) && !js.includes(`pick('${id}'`));
   assert.deepEqual([...new Set(missing)], []);
 });
+test('보관 파일에 로그인 토큰이 들어가지 않는다', () => {
+  const extras = read('app.js').match(/extras: \(\) => \((.*)\),/)[1];
+  assert.ok(!/session|token/i.test(extras) && !/brew-xbloom-session/.test(read('screens.js')));
+});

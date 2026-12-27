@@ -316,11 +316,63 @@
   });
 
   // Safari와 Bluefy는 저장 공간이 서로 다르다. 옮길 때 쓰는 글자이고, 합칠 때 있던 것은 지우지 않는다.
-  const exportText = data => JSON.stringify({ format: 'jh-brew-journal', version: 1, beans: data.beans, brews: data.brews, duels: data.duels || [] });
+  // 보관 파일도 같은 형식에 레시피, 링크, 설정을 더한 것이다. 로그인 토큰은 부르는 쪽에서 넘기지 않는다.
+  const exportText = data => JSON.stringify({
+    format: 'jh-brew-journal', version: 1, beans: data.beans, brews: data.brews, duels: data.duels || [],
+    ...(data.extras ? { savedAt: data.at, recipes: data.extras.recipes, links: data.extras.links, brewed: data.extras.brewed, settings: data.extras.settings } : {}),
+  });
+
+  // 파일에서 온 레시피. 숫자는 고치지 않고, 화면이나 머신이 다룰 수 없는 값이 있으면 통째로 버린다.
+  const SLUG = /^[\w가-힣-]{1,80}$/;
+  function makeRecipe(r) {
+    const c = r && r.config, inside = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi, onOff = v => v === 1 || v === 2;
+    if (!c || !SLUG.test(r.slug) || !text(r.title, 60) || !['ai', 'shared', 'cloud'].includes(r.source) || !Array.isArray(c.pourList) || !c.pourList.length || c.pourList.length > 20) return null;
+    if (!inside(c.dose, 1, 40) || !inside(c.grinderSize, 1, 100) || !inside(c.rpm, 1, 200) || !inside(c.grandWater, 1, 100) || !inside(r.water, 1, 2000)) return null;
+    const pours = c.pourList.map(p => p && inside(p.volume, 1, 1000) && inside(p.temperature, 0, 100) && inside(p.flowRate, 0.5, 10) && [1, 2, 3].includes(p.pattern) && inside(p.pausing, 0, 600) && onOff(p.isEnableVibrationBefore) && onOff(p.isEnableVibrationAfter)
+      ? { theName: text(p.theName, 40), volume: p.volume, temperature: p.temperature, flowRate: p.flowRate, pattern: p.pattern, pausing: p.pausing, isEnableVibrationBefore: p.isEnableVibrationBefore, isEnableVibrationAfter: p.isEnableVibrationAfter } : null);
+    if (pours.includes(null) || pours.reduce((n, p) => n + p.volume, 0) !== r.water) return null;
+    const bypass = c.isEnableBypassWater === 1 && inside(c.bypassVolume, 1, 500), shareUrl = root.Brew.officialUrl(r.shareUrl);
+    return {
+      slug: r.slug, title: text(r.title, 60), tag: text(r.tag, 24), water: r.water, ...(inside(r.ice, 1, 500) ? { ice: r.ice } : {}),
+      notes: (Array.isArray(r.notes) ? r.notes : []).map(n => text(n, 300)).filter(Boolean).slice(0, 6), source: r.source, ...(shareUrl ? { shareUrl } : {}), fingerprint: text(r.fingerprint, 120),
+      config: {
+        theName: text(c.theName, 60) || text(r.title, 60), dose: c.dose, grandWater: c.grandWater, grinderSize: c.grinderSize, rpm: c.rpm,
+        cupType: inside(c.cupType, 0, 9) ? c.cupType : 2, adaptedModel: inside(c.adaptedModel, 0, 9) ? c.adaptedModel : 1,
+        isEnableBypassWater: bypass ? 1 : 2, bypassVolume: bypass ? c.bypassVolume : 0, ...(bypass ? { bypassTemperature: inside(c.bypassTemperature, 0, 100) ? c.bypassTemperature : 85 } : {}),
+        isSetGrinderSize: 1, pourList: pours,
+      },
+    };
+  }
+
+  // 기록 말고 함께 보관한 것을 합친다. 이미 있는 레시피와 링크는 그대로 두고 없는 것만 더한다.
+  function mergeExtras(have, raw, cores) {
+    const input = JSON.parse(String(raw).trim()), obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+    const taken = new Set([...cores, ...have.recipes].map(r => r.slug)), recipes = [];
+    const rows = Array.isArray(input.recipes) ? input.recipes : [];
+    let skipped = 0;
+    for (const row of rows) {
+      const r = makeRecipe(row);
+      if (!r) skipped++; else if (!taken.has(r.slug)) { taken.add(r.slug); recipes.push(r); }
+    }
+    const links = { ...have.links }, brewed = { ...have.brewed };
+    for (const { slug } of cores) {
+      const l = obj(obj(input.links)[slug]), url = root.Brew.officialUrl(l.url || ''), done = obj(input.brewed)[slug];
+      if (url && !(links[slug] && links[slug].url)) links[slug] = { url, verified: l.verified === true, fingerprint: l.fingerprint ? text(l.fingerprint, 40) : null, result: null, at: isoOr(l.at, null) };
+      if (typeof done === 'string' && !brewed[slug]) brewed[slug] = text(done, 40);
+    }
+    return { recipes: [...have.recipes, ...recipes], links, brewed, settings: obj(input.settings), addedRecipes: recipes.length, skipped };
+  }
+
+  // 일주일 넘게 보관하지 않았고 그 뒤로 새 기록이 있을 때만 알린다. 한 번 들어와 보면 다시 일주일을 쉰다.
+  function backupDue({ beans, brews }, state, now) {
+    const times = [...beans.map(b => Date.parse(b.boughtAt)), ...brews.map(b => Date.parse(b.at))].filter(t => t > 0), at = Number(state.at) || 0;
+    if (!times.length || Math.max(...times) <= at) return false;
+    return now - Math.max(at, Number(state.seen) || 0, Math.min(...times)) > 7 * DAY;
+  }
   function merge(data, raw, at) {
     let input;
     try { input = JSON.parse(String(raw).trim()); } catch { throw new Error('기록을 읽지 못했어요. 처음부터 끝까지 복사했는지 확인해 주세요.'); }
-    if (!input || input.format !== 'jh-brew-journal' || !Array.isArray(input.beans) || !Array.isArray(input.brews)) throw new Error('브루 기록 형식이 아니에요. 기록 화면의 ‘모두 복사’로 복사한 글을 넣어 주세요.');
+    if (!input || input.format !== 'jh-brew-journal' || !Array.isArray(input.beans) || !Array.isArray(input.brews)) throw new Error('브루 기록 형식이 아니에요. 기록 화면에서 보관한 파일이나 복사한 글을 넣어 주세요.');
     const knownBeans = new Set(data.beans.map(b => b.id)), knownBrews = new Set(data.brews.map(b => b.id));
     const newBeans = input.beans.filter(b => b && b.id && b.name && !knownBeans.has(b.id)).map(b => makeBean(b, b.id, at));
     const newBrews = input.brews.filter(b => b && b.id && b.slug && !knownBrews.has(b.id)).map(makeBrew);
@@ -336,7 +388,7 @@
 
   root.BrewJournal = {
     DAY, ROASTS, PROCESSES, TASTES, tasteLabel, restDays, freshness, pace, supply, cupPrice, rank, favorite, nextGrind,
-    overhead, startFor, trim, makeBean, makeBrew, makeDuel, exportText, merge,
+    overhead, startFor, trim, makeBean, makeBrew, makeDuel, makeRecipe, exportText, merge, mergeExtras, backupDue,
     fit, makeAbout, bagPrompt, parseBag, measure, diagnose, monthOf, month, recommend, standings,
   };
 })(globalThis);

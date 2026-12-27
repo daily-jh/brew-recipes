@@ -2,7 +2,7 @@
   const { colab, zip, recipes: coreRecipes } = JSON.parse(document.getElementById('data').textContent);
   const { LABELS, stateOf, plainLink, migrate, importText, timeline } = Brew;
   const BLE = window.BrewBLE;
-  const AI = window.BrewAI;
+  const AI = window.BrewAI, J = window.BrewJournal;
   const ble = BLE.controller;
   const view = document.getElementById('view');
   const nightOverlay = document.getElementById('night-overlay');
@@ -1461,7 +1461,20 @@
 
   const screens = BrewScreens.create({
     read, write, esc, clock, notify, render, findRecipe, toneOf, total, addLog, ble, route: parseRoute, recipes: allRecipes, brew: handleBleBrew,
-    addRecipe: upsertCustomRecipes, askButtons,
+    addRecipe: upsertCustomRecipes, askButtons, copyNow,
+    // 보관 파일에 담을 것. 로그인 토큰, 예약, 진행 중인 추출은 넣지 않는다.
+    extras: () => ({ recipes: customRecipes, links, brewed, settings: { last, pins, skin } }),
+    restore(raw, empty) {
+      const wasEmpty = empty && !customRecipes.length, out = J.mergeExtras({ recipes: customRecipes, links, brewed }, raw, coreRecipes), s = out.settings;
+      customRecipes = out.recipes; write(CUSTOM_KEY, customRecipes);
+      links = out.links; write(KEY, links); brewed = out.brewed; write(BREWED, brewed);
+      if (wasEmpty) {
+        if (findRecipe(s.last)) { last = s.last; write(LAST, last); }
+        if (Array.isArray(s.pins) && s.pins.length === 3 && s.pins.every(findRecipe)) { pins = s.pins; write(PINS_KEY, pins); }
+        if (SKINS.includes(s.skin)) applySkin(s.skin);
+      }
+      return out;
+    },
     choose(slug) { last = slug; write(LAST, last); },
   });
 
