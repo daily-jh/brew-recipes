@@ -22,6 +22,7 @@
   - `#kiosk` — 거치식 대시보드 v2(`xBloom-bleUI 2.5.0` 구조 차용: 빠른 추출 3슬롯, 온수 `40–95°C`, 실시간 저울·영점, 1탭 비상 정지, 야간 OLED 시계 대기 화면)
   - `#duel` — 이름을 가린 맛 대결. 컵 1·2에 무작위로 숨기고 투표가 끝나면 공개, 전적을 쌓는다
   - `#monthly` — 한 달 결산(달력, 쓴 돈, 가장 좋았던 레시피와 원두)
+  - `#community` — xBloom 커뮤니티 레시피. 원두와 산지, 가공, 배전도가 가까운 3종과 직접 찾기
   - `#beans` — 원두 재고와 주문할 날, 내 봉투, 마셔 본 원두 다시 사기, 새 원두 찾기, 판매처
   - `#account` / `#connect` — 로그인 없이 공유 링크(`share-h5.xbloom.com`) 레시피 가져오기, xBloom 계정 로그인 시 내 계정의 다른 레시피 일괄/개별 대시보드 가져오기, Colab/JSON 결과 연결
 
@@ -47,6 +48,14 @@
 - **주문할 날**: 떨어질 날에서 `볶는 하루 + max(배송일, 쉬는 날)`을 뺀다. 배송되는 동안에도 원두가 쉬기 때문이다. 쉬는 날은 라이트 7일, 미디엄 5일, 다크 3일, 마시기 좋은 때는 볶은 뒤 28일까지로 둔 일반적인 기준이다([Simon and Bearns](https://simonandbearns.coffee/en/blogs/kaffeeblog/coffee-degassing-how-long-to-rest-filter-coffee-and-espresso), [Seattle Coffee Gear](https://www.seattlecoffeegear.com/blogs/learning-center/coffee-freshness-roast-dates-degassing)).
 - **완성 시각 예약**: 계획 시간에 분쇄·가열·배수 시간을 더해 거꾸로 센다. 처음엔 90초, 끝까지 잰 기록이 2잔 이상이면 그 가운데 값이다.
 
+## 커뮤니티 레시피
+
+`src/community.js`가 `https://collective-api.xbloom.com`에서 Studio용 커피 레시피 목록을 한 번 받아(약 2천 건, 압축해서 170KB) 화면이 열려 있는 동안만 들고 있는다. 로그인이 필요 없고, 원두 정보나 계정 정보는 보내지 않는다. 비공식 API라 언제든 바뀔 수 있으며, 실패하면 공유 링크를 붙여 넣는 길을 안내한다.
+
+- 산지는 영어, 중국어, 일본어, 지역 이름이 섞여 있어 나라 이름으로 모으고, 가공도 다섯 가지로 모은다. 서버의 거르기는 믿을 수 없어 쓰지 않는다.
+- 산지와 가공이 모두 같은 것, 산지, 배전도 순서로 고르고 같으면 좋아요가 많은 쪽을 먼저 보여 준다.
+- 가져오기는 공유 링크 가져오기(`importSharedLink`)를 그대로 쓴다. 계정에 등록하지 않는다. 남이 쓴 글자는 모두 `esc`를 거친다.
+
 ## 전체 백업
 
 `#journal`의 ‘전체 백업 파일 저장’이 이 브라우저의 데이터 전부를 글 파일 하나(`brew-날짜.txt`, 내용은 JSON)로 만든다. 서버를 거치지 않는다. 아이폰은 앱 안 브라우저가 내려받기를 못 해서 공유 시트로, 안드로이드와 컴퓨터는 바로 내려받는다. 다른 기기에서는 홈페이지를 열고 그 파일을 고른다. 페이지는 저장이 됐는지 알 수 없어서 사용자에게 묻고, ‘네’라고 할 때만 보관한 날을 적는다.
@@ -59,7 +68,7 @@
 
 ## 계정 연동 및 보안
 
-`src/account.js`가 브라우저에서 xBloom 서버(`https://client-api.xbloom.com`)로 직접 로그인하고 등록한다. 비밀번호는 저장하지 않으며, **로그인 상태 유지**를 켜면 세션 토큰(`memberId`, `token`)만 `localStorage`(`brew-xbloom-session`)에 보관해 재로그인 없이 유지되고 로그아웃 또는 만료 시 즉시 삭제된다. `src/index.html`의 Strict CSP(`default-src 'none'; script-src 'self'; connect-src https://client-api.xbloom.com`)와 외부 스크립트 배제 원칙을 유지한다.
+`src/account.js`가 브라우저에서 xBloom 서버(`https://client-api.xbloom.com`)로 직접 로그인하고 등록한다. 비밀번호는 저장하지 않으며, **로그인 상태 유지**를 켜면 세션 토큰(`memberId`, `token`)만 `localStorage`(`brew-xbloom-session`)에 보관해 재로그인 없이 유지되고 로그아웃 또는 만료 시 즉시 삭제된다. `src/index.html`의 Strict CSP(`default-src 'none'; script-src 'self'; connect-src https://client-api.xbloom.com https://collective-api.xbloom.com`)와 외부 스크립트 배제 원칙을 유지한다.
 
 ## 글꼴
 
