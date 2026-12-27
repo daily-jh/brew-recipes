@@ -50,6 +50,7 @@
   let schedTime = '07:00';
   let schedRepeat = 'once';
   let schedDays = 0;
+  let schedMore = false, schedEdit = false; // 펼친 칸은 다시 그려도 펼쳐 둔다
   let schedGoal = 'start'; // 'finish'면 고른 시각에 커피가 다 내려져 있도록 거꾸로 센다
   let hotTemp = 92;
   let hotVol = 150;
@@ -206,6 +207,7 @@
     { name: '계정 · 공유', href: '#account', words: '로그인 등록 공유 링크 가져오기 xbloom 클라우드', icon: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1-4 4-5.5 7.5-5.5s6.5 1.5 7.5 5.5"/>' },
     { name: '추출 기록', href: '#journal', words: '맛 평가 분쇄도 지도 물줄기 일지', icon: '<path d="M6 3.5h12v17H6zM9 8h6M9 12h6M9 16h3"/>' },
     { name: '분쇄 가이드', href: '#grind', words: '분쇄도 굵기 마이크론 um µm 클릭 단계 코만단테 comandante c40 ek43 오드 ode 그라인더 환산', icon: '<path d="M7 3.5h10l-2 6H9zM9 9.5v4h6v-4M7 20.5h10l-1.5-7h-7z"/>' },
+    { name: '향미 노트', href: '#flavor', words: '맛 향 컵 노트 테이스팅 공부 산미 바디 단맛 플레이버 휠', icon: '<path d="M12 20c-4-2.5-7-5.5-7-9.5A4 4 0 0 1 12 8a4 4 0 0 1 7 2.5c0 4-3 7-7 9.5z"/>' },
     { name: '맛 대결', href: '#duel', words: '비교 블라인드 투표 승패 전적', icon: '<path d="M4 7h7v9a3.5 3.5 0 0 1-7 0zM13 7h7v9a3.5 3.5 0 0 1-7 0z"/>' },
     { name: '한 달 결산', href: '#monthly', words: '통계 가격 지출 달력 월간', icon: '<path d="M4 6h16v14H4zM4 10.5h16M8.5 3.5v4M15.5 3.5v4"/>' },
     { name: '원두', href: '#beans', words: '구매 주문 재고 남은 양 로스터리 판매처 네이버 스토어 쇼핑', icon: '<path d="M5 8h14l-1 12H6zM9 8V6.5a3 3 0 0 1 6 0V8"/>' },
@@ -505,6 +507,7 @@
       if (findRecipe(params.dial)) { aiTab = 'dialin'; dialSlug = params.dial; dialResult = dialIn(); }
     }
     if (name === 'schedule' && findRecipe(params.recipe)) schedSlug = params.recipe;
+    else if (name === 'schedule' && params.auto === '1' && findRecipe(last)) schedSlug = last;
   }
 
   // ---- AI에 묻기. 아이폰은 진짜 링크를 직접 눌렀을 때만 AI 앱을 연다. window.open 으로는 열리지 않는다 ----
@@ -677,148 +680,99 @@
     const env = BLE.detectEnvironment();
     const active = bleState.schedule;
     const baseUrl = location.origin === 'null' ? 'https://daily-jh.github.io/brew-recipes/' : `${location.origin}${location.pathname}`;
-    const autoUrl = `${baseUrl}#schedule?recipe=${encodeURIComponent(r.slug)}&auto=1`;
-    const bluefyHref = BLE.buildBluefyUrl(autoUrl);
+    // 레시피를 넣지 않아 마지막에 고른 레시피로 열린다. 레시피를 바꿔도 단축어를 다시 만들지 않는다.
+    const bluefyHref = BLE.buildBluefyUrl(`${baseUrl}#schedule?auto=1`);
     const bluefyCurrent = BLE.buildBluefyUrl(location.href);
-    const autoBanner = params.auto === '1';
+    const log = bleLog.length ? `<ul class="log-list">${bleLog.map(item => `<li><span><strong>${esc(item.text)}</strong></span><small class="soft">${esc(new Date(item.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))}</small></li>`).join('')}</ul><button type="button" class="link small" id="clear-log">기록 지우기</button>`
+      : '<p class="small soft">예약을 걸거나 추출하면 시간과 결과가 여기에 남아요.</p>';
+    const quick = [['30', '30분 뒤'], ['60', '1시간 뒤'], ['07:00', '아침 7시'], ['08:00', '아침 8시']];
+
+    const form = `<form id="iphone-sched-form" class="form-grid">
+        <div><label for="sched-recipe">레시피</label>
+          <select id="sched-recipe">${recipes.map(x => `<option value="${x.slug}" ${x.slug === r.slug ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select></div>
+        <div><label for="sched-time">${schedGoal === 'finish' ? '다 내려질 시각' : '시작할 시각'}</label>
+          <input class="field sched-time" id="sched-time" type="time" required value="${esc(schedTime)}">
+          <div class="pick" style="margin-top:8px">${quick.map(([v, name]) => `<button type="button" data-sched-quick="${v}">${name}</button>`).join('')}</div></div>
+        <p id="sched-when" class="note">${esc(schedWhen())}</p>
+        <details data-sched-more ${schedMore ? 'open' : ''}><summary>반복, 날짜, 완성 시각</summary><div class="form-grid">
+          <div class="pick" role="group" aria-label="고른 시각의 뜻">
+            <button type="button" data-sched-goal="start" aria-pressed="${schedGoal === 'start'}">이때 시작</button>
+            <button type="button" data-sched-goal="finish" aria-pressed="${schedGoal === 'finish'}">이때 완성</button></div>
+          <div class="form-row-2">
+            <div><label for="sched-repeat">반복</label><select id="sched-repeat"><option value="once" ${schedRepeat === 'once' ? 'selected' : ''}>한 번만</option><option value="daily" ${schedRepeat === 'daily' ? 'selected' : ''}>매일</option><option value="weekdays" ${schedRepeat === 'weekdays' ? 'selected' : ''}>평일</option></select></div>
+            <div><label for="sched-days">날짜</label><select id="sched-days">${['가장 빠른 때', '내일', '모레'].map((t, i) => `<option value="${i}" ${schedDays === i ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
+          <p class="small soft">반복 예약도 추출할 때마다 준비 확인을 다시 받아요.</p></div></details>
+        <label class="check"><input type="checkbox" required> <span>물, 원두 ${r.config.dose}g, 필터, 서버${r.ice ? `, 얼음 ${r.ice}g을` : '를'} 준비했어요</span></label>
+        <button type="submit" class="btn main">${env.hasWebBluetooth && !bleState.connected ? '머신 연결하고 예약하기' : '예약하기'}</button>
+        <p class="small soft">충전기에 꽂고 Bluefy를 켜 두세요. 아이폰 설정의 디스플레이 및 밝기에서 자동 잠금을 ‘안 함’으로 해 두면 화면이 꺼지지 않아요.</p>
+      </form>
+      <details><summary>말로 예약하기</summary><form id="nl-sched-form" class="nl-bar">
+        <input class="field" id="nl-sched-input" aria-label="예약할 내용" placeholder="예: 내일 아침 7시 VIA HOT">
+        <button type="submit" class="btn subtle sm">채우기</button></form></details>`;
+
+    const running = active && `<section class="countdown-hero" aria-label="진행 중인 예약">
+        <span class="small" style="color:var(--band-soft)">${active.phase === 'precheck' ? '연결을 점검하고 있어요' : active.phase === 'starting' ? '추출을 시작하고 있어요' : '예약됐어요'}</span>
+        <strong class="countdown-clock" id="sched-countdown">${BLE.formatCountdown(active.targetTs - Date.now())}</strong>
+        <p><strong>${esc(active.title)}</strong>, ${esc(whenText(active.targetTs))}${active.repeat === 'once' ? '' : ` (${REPEAT[active.repeat]})`}</p>
+        ${active.ready ? '' : `<p><b>준비 확인이 필요해요.</b> 물, 새 필터, 원두${active.ice ? `, 얼음 ${active.ice}g을` : '를'} 채우고 눌러 주세요. 확인이 없으면 추출하지 않아요.</p>
+        <button type="button" class="btn main" style="background:var(--band-water);border-color:var(--band-water);color:#0b1a20" data-sched-ready>준비를 마쳤어요</button>`}
+        <p class="small" style="color:var(--band-soft)">그때까지 Bluefy를 켜 두세요. 다른 앱으로 넘어가면 추출하지 못할 수 있어요.</p>
+        <div class="btn-row">
+          <button type="button" class="btn main" style="background:#fff;border-color:#fff;color:#111" data-open-night>어두운 시계 화면</button>
+          <button type="button" class="btn danger" data-sched-cancel>예약 취소</button>
+        </div>
+      </section>`;
+
+    const main = schedMode === 'iphone' ? `${running || ''}
+        <section class="block stack">${active ? `<details data-sched-edit ${schedEdit ? 'open' : ''}><summary>다른 시각으로 바꾸기</summary>${form}</details>` : form}</section>`
+      : schedMode === 'shortcut' ? `<section class="block stack">
+          <h2>아이폰을 꺼 두고 자고 싶을 때</h2>
+          <p>아침 그 시각에 추출 화면이 저절로 열려요. 버튼 한 번만 누르면 내리기 시작해요.</p>
+          <a class="btn main" href="shortcuts://" data-shortcut="${esc(bluefyHref)}">주소 복사하고 단축어 열기</a>
+          <ol class="read-steps">
+            <li>단축어 앱에서 <strong>자동화</strong>, <strong>+</strong>, <strong>특정 시간</strong>을 차례로 누르고 시각을 정해요.</li>
+            <li><strong>즉시 실행</strong>을 고르고 <strong>URL 열기</strong>를 넣어요.</li>
+            <li>복사된 주소를 붙여 넣고 저장해요.</li></ol>
+          <p class="small soft">처음 한 번만 하면 돼요. 레시피는 이 홈페이지에서 마지막에 고른 것으로 열려요. 아이폰이 잠겨 있으면 잠금을 풀어야 열려요.</p>
+          <div class="sub-actions"><button type="button" data-copy-text="${esc(bluefyHref)}">주소만 다시 복사</button><a href="${esc(bluefyHref)}">지금 열어 보기</a></div>
+        </section>`
+      : `<section class="block stack">
+          <h2>PC로 예약하기</h2>
+          <p class="small soft">머신 옆에 PC가 켜져 있으면 bleUI 2.5.0의 예약을 쓸 수 있어요. 아이폰과 PC가 같은 와이파이에 있어야 해요.</p>
+          <div><label for="bleui-recipe">레시피</label>
+            <select id="bleui-recipe">${coreRecipes.map(x => `<option value="${x.slug}" ${x.slug === r.slug ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select></div>
+          <div id="schedule-legacy-mount" class="stack"></div>
+        </section>`;
 
     return `<header class="band plain"><div class="in">
         <div class="top-bar"><h1 tabindex="-1">예약 추출</h1>${skinSwitcher('mobile-skin')}</div>
-        <p class="soft">아이폰 한 대로 정각 자동 추출(Bluefy 야간 거치)과 자연어 예약, iOS 단축어 1탭 자동화, 기존 PC bleUI 2.5.0을 모두 지원해요.</p>
       </div></header>
       <div class="in hub-grid">
-        ${autoBanner ? `<section class="countdown-hero" role="region" aria-label="단축어 바로 실행">
-          <span class="small" style="color:var(--band-soft)">iOS 단축어 자동 실행 요청</span>
-          <h2 style="font-size:24px">${esc(r.title)} (${r.config.dose}g · ${r.water}ml)</h2>
-          <p class="small" style="color:var(--band-soft)">iOS 보안 정책상 첫 블루투스 연결에는 1회 탭이 필요해요. 아래 버튼을 누르면 바로 연결 후 추출을 시작합니다.</p>
-          <div class="btn-row"><button type="button" class="btn main" style="background:var(--band-water);border-color:var(--band-water);color:#0b1a20" data-ble-brew="${r.slug}">지금 바로 연결하고 추출 시작</button></div>
+        ${params.auto === '1' ? `<section class="countdown-hero" role="region" aria-label="바로 추출">
+          <span class="small" style="color:var(--band-soft)">커피 내릴 시간이에요</span>
+          <h2 style="font-size:24px">${esc(r.title)}</h2>
+          <p class="small" style="color:var(--band-soft)">물, 원두 ${r.config.dose}g, 필터, 서버${r.ice ? `, 얼음 ${r.ice}g을` : '를'} 확인하고 눌러 주세요.</p>
+          <button type="button" class="btn main" style="background:var(--band-water);border-color:var(--band-water);color:#0b1a20" data-ble-brew="${r.slug}">연결하고 추출 시작</button>
         </section>` : ''}
 
-        <section class="status-banner" aria-label="블루투스 연결 상태">
-          <div class="status-banner-info">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <strong>${esc(env.label)}</strong>
-              <span id="sched-ble-chip">${bleBadgeHtml()}</span>
-            </div>
-            <p class="small soft">${esc(bleState.lastError || env.hint)}</p>
-          </div>
+        ${env.hasWebBluetooth && !bleState.connected && !bleState.lastError ? '' : `<section class="status-banner" aria-label="블루투스 연결 상태">
+          <div class="status-banner-info"><span id="sched-ble-chip">${bleBadgeHtml()}</span>
+            ${bleState.lastError || !env.hasWebBluetooth ? `<p class="small soft">${esc(bleState.lastError || env.hint)}</p>` : ''}</div>
           <div class="status-banner-actions">
-            ${env.isSafari ? `<a class="btn main sm" href="${esc(bluefyCurrent)}">Bluefy에서 열기 ↗</a>` : ''}
-            ${env.hasWebBluetooth ? (bleState.connected
-              ? `<button type="button" class="btn subtle sm" data-ble-query>상태 새로고침</button><button type="button" class="btn danger sm" data-ble-stop>비상 정지</button>`
-              : `<button type="button" class="btn main sm" data-ble-connect>${bleState.connecting ? '연결 중…' : 'xBloom Studio 연결'}</button>`) : ''}
+            ${env.isSafari ? `<a class="btn main sm" href="${esc(bluefyCurrent)}">Bluefy에서 열기</a>` : ''}
+            ${env.hasWebBluetooth ? (bleState.connected ? '<button type="button" class="btn subtle sm" data-ble-query>새로고침</button><button type="button" class="btn danger sm" data-ble-stop>비상 정지</button>'
+              : `<button type="button" class="btn subtle sm" data-ble-connect>${bleState.connecting ? '연결 중…' : '머신 연결'}</button>`) : ''}
           </div>
-        </section>
+        </section>`}
 
-        <section class="block stack" aria-label="AI 자연어 빠른 예약">
-          <div class="title"><h2>말하듯 빠른 예약 (AI 자연어 입력)</h2><span class="badge ai">아이폰 음성 받아쓰기 지원</span></div>
-          <form id="nl-sched-form" class="nl-bar">
-            <input class="field" id="nl-sched-input" placeholder="예: 내일 오전 7시 VIA HOT 내려줘 / 매일 아침 7시 30분 5876">
-            <button type="submit" class="btn main sm">자동 채우기</button>
-          </form>
-        </section>
-
-        <div class="seg" role="tablist" aria-label="예약 방식 선택">
-          <button type="button" class="seg-btn" data-sched-mode="iphone" aria-pressed="${schedMode === 'iphone'}">아이폰 직접 예약</button>
-          <button type="button" class="seg-btn" data-sched-mode="shortcut" aria-pressed="${schedMode === 'shortcut'}">iOS 단축어 1탭</button>
-          <button type="button" class="seg-btn" data-sched-mode="bleui" aria-pressed="${schedMode === 'bleui'}">PC bleUI 2.5.0</button>
+        <div class="seg" role="group" aria-label="예약 방식">
+          <button type="button" class="seg-btn" data-sched-mode="iphone" aria-pressed="${schedMode === 'iphone'}">켜 두고 자동으로</button>
+          <button type="button" class="seg-btn" data-sched-mode="shortcut" aria-pressed="${schedMode === 'shortcut'}">꺼 두고 한 번 누르기</button>
         </div>
 
-        <div class="hub-2col">
-          <div class="stack">
-            ${schedMode === 'iphone' ? `
-              ${active ? `<section class="countdown-hero" aria-label="진행 중인 예약">
-                <span class="small" style="color:var(--band-soft)">${active.phase === 'precheck' ? 'T-30초 연결 · 물/원두 점검 중' : active.phase === 'starting' ? '추출 명령 전송 중' : '야간 거치 예약 대기 중'}</span>
-                <strong class="countdown-clock" id="sched-countdown">${BLE.formatCountdown(active.targetTs - Date.now())}</strong>
-                <p>${esc(active.time)} · <strong>${esc(active.title)}</strong> (${REPEAT[active.repeat]})</p>
-                <p class="small" style="color:var(--band-soft)">${esc(whenText(active.targetTs))}</p>
-                ${active.ready ? '' : `<p><b>준비 확인이 필요해요.</b> 물, 새 필터, 원두${active.ice ? `, 얼음 ${active.ice}g` : ''}을 채우고 눌러 주세요. 확인이 없으면 추출하지 않아요.</p>
-                <button type="button" class="btn main" style="background:var(--band-water);border-color:var(--band-water);color:#0b1a20" data-sched-ready>준비를 마쳤어요</button>`}
-                <div class="btn-row">
-                  <button type="button" class="btn main" style="background:#fff;border-color:#fff;color:#111" data-open-night>야간 OLED 시계 화면</button>
-                  <button type="button" class="btn danger" data-sched-cancel>예약 취소</button>
-                </div>
-              </section>` : ''}
-
-              <section class="block stack">
-                <div class="title"><h2>아이폰 Bluefy 자동 예약 설정</h2><span class="small soft">PC · 서버 불필요</span></div>
-                <p class="small soft">Bluefy에서 머신을 연결한 뒤 예약하면 화면 꺼짐 방지와 야간 OLED 시계 모드로 대기하다가, <strong>T-30초</strong>에 연결을 점검하고 정각에 자동 추출합니다.</p>
-                <form id="iphone-sched-form" class="form-grid">
-                  <div>
-                    <label for="sched-recipe">레시피 (기본 + 가져온 레시피)</label>
-                    <select id="sched-recipe">${recipes.map(x => `<option value="${x.slug}" ${x.slug === r.slug ? 'selected' : ''}>${esc(x.title)} (${x.config.dose}g / ${x.water}ml${x.ice ? ` + 얼음 ${x.ice}g` : ''})</option>`).join('')}</select>
-                  </div>
-                  <div class="pick" role="group" aria-label="고른 시각의 뜻">
-                    <button type="button" data-sched-goal="start" aria-pressed="${schedGoal === 'start'}">이때 시작</button>
-                    <button type="button" data-sched-goal="finish" aria-pressed="${schedGoal === 'finish'}">이때 완성</button>
-                  </div>
-                  <div class="form-row-2">
-                    <div><label for="sched-time">${schedGoal === 'finish' ? '마실 시각' : '시작할 시각'}</label><input class="field" id="sched-time" type="time" required value="${esc(schedTime)}"></div>
-                    <div><label for="sched-repeat">반복</label><select id="sched-repeat"><option value="once" ${schedRepeat === 'once' ? 'selected' : ''}>한 번만 실행</option><option value="daily" ${schedRepeat === 'daily' ? 'selected' : ''}>매일 같은 시각</option><option value="weekdays" ${schedRepeat === 'weekdays' ? 'selected' : ''}>평일 같은 시각</option></select></div>
-                    <div><label for="sched-days">시작 날짜</label><select id="sched-days">${['가장 빠른 시각', '내일', '모레'].map((t, i) => `<option value="${i}" ${schedDays === i ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-                  </div>
-                  <p id="sched-when" class="note">${esc(schedWhen())}</p>
-                  <div class="checklist" aria-label="추출 전 준비 체크리스트">
-                    <label class="check"><input type="checkbox" required> 물탱크에 충분한 물을 채웠어요</label>
-                    <label class="check"><input type="checkbox" required> 그라인더 호퍼에 원두 ${r.config.dose}g을 넣었어요</label>
-                    <label class="check"><input type="checkbox" required> 필터·드리퍼·서버${r.ice ? `(얼음 ${r.ice}g)` : ''}를 올려두었어요</label>
-                    <label class="check"><input type="checkbox" required> 아이폰을 충전기에 꽂고 자동 잠금을 ‘안 함’으로 바꿨어요</label>
-                  </div>
-                  <details><summary>자동 잠금 · 반복 예약 안내</summary><p class="small soft">자동 잠금은 아이폰 설정 → 디스플레이 및 밝기에 있어요. Bluefy를 닫거나 화면을 끄면 예약이 실행되지 않아요. 반복 예약도 추출할 때마다 준비 확인을 다시 받아요.</p></details>
-                  <button type="submit" class="btn main">예약 시작 · 야간 거치 켜기</button>
-                  <div class="sub-actions"><button type="button" data-ble-brew="${r.slug}">예약 없이 지금 바로 추출</button></div>
-                </form>
-              </section>
-            ` : schedMode === 'shortcut' ? `
-              <section class="block stack">
-                <div class="title"><h2>iOS 단축어 1탭 자동화</h2><span class="small soft">화면 끄고 잘 때 추천</span></div>
-                <p class="small soft">잠든 동안 아이폰 화면을 꺼 두고 싶다면, iOS <strong>단축어 → 자동화 → 특정 시간</strong>에 아래 <code>bluefy://</code> 주소를 등록하세요. 아침 알림을 탭하면 바로 추출 화면이 열립니다.</p>
-                <div>
-                  <label for="sc-recipe">자동화할 레시피</label>
-                  <select id="sc-recipe">${recipes.map(x => `<option value="${x.slug}" ${x.slug === r.slug ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select>
-                </div>
-                <div class="code-box" id="bluefy-url-box">${esc(bluefyHref)}</div>
-                <div class="btn-row">
-                  <button type="button" class="btn main" data-copy-text="${esc(bluefyHref)}">Bluefy 단축어 주소 복사</button>
-                  <a class="btn subtle" href="${esc(bluefyHref)}">Bluefy로 바로 테스트 ↗</a>
-                </div>
-                <ol class="seq" style="margin-top:8px">
-                  <li class="stack"><h3>Bluefy 앱 설치</h3><p class="small soft">App Store에서 무료 <strong>Bluefy – Web BLE Browser</strong>를 설치하고 블루투스 권한을 허용합니다.</p></li>
-                  <li class="stack"><h3>단축어 시간 자동화 생성</h3><p class="small soft">아이폰 <strong>단축어 → 자동화 → + → 특정 시간</strong>(예: 오전 7:00)을 고르고 <strong>즉시 실행</strong>을 선택합니다.</p></li>
-                  <li class="stack"><h3>URL 열기 동작 추가</h3><p class="small soft">동작 검색에서 <strong>URL 열기</strong>를 추가하고 위에서 복사한 <code>bluefy://</code> 주소를 붙여 넣습니다.</p></li>
-                  <li class="stack"><h3>아침에 1탭 추출</h3><p class="small soft">지정한 시각에 Bluefy가 열리면 머신 연결 후 1탭으로 즉시 추출이 시작됩니다.</p></li>
-                </ol>
-              </section>
-            ` : `
-              <section class="block stack">
-                <div class="title"><h2>PC bleUI 2.5.0 로컬 예약</h2><span class="small soft">같은 Wi-Fi LAN</span></div>
-                <p class="small soft">머신 옆에 PC가 켜져 있다면 <code>bleUI 2.5.0</code>의 예약 기능과 그대로 연동할 수 있어요.</p>
-                <div>
-                  <label for="bleui-recipe">연동할 레시피</label>
-                  <select id="bleui-recipe">${coreRecipes.map(x => `<option value="${x.slug}" ${x.slug === r.slug ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select>
-                </div>
-                <div id="schedule-legacy-mount" class="stack"></div>
-              </section>
-            `}
-          </div>
-
-          <aside class="stack">
-            <section class="block stack">
-              <div class="title"><h2>머신 상태 요약</h2><a class="see" href="#kiosk">거치 모드</a></div>
-              <dl class="facts">
-                <div><dt>BLE 연결</dt><dd>${bleState.connected ? '연결됨' : '미연결'}</dd></div>
-                <div><dt>머신 상태</dt><dd data-live="state">${esc(bleState.telemetry ? bleState.telemetry.stateLabel : '확인 전')}</dd></div>
-                <div><dt>저울</dt><dd data-live="weight">${bleState.telemetry && bleState.telemetry.weightGrams !== null ? `${bleState.telemetry.weightGrams.toFixed(1)}g` : '--'}</dd></div>
-              </dl>
-              <p class="small soft">실제 머신이 연결되기 전에는 미연결 상태가 그대로 표시됩니다. 연결 후 물 부족(0x0C)·원두 없음(0x0F) 상태도 자동 감지해요.</p>
-            </section>
-            <section class="block stack">
-              <div class="title"><h2>최근 실행 기록</h2>${bleLog.length ? '<button type="button" class="link small" id="clear-log">지우기</button>' : ''}</div>
-              ${bleLog.length
-                ? `<ul class="log-list">${bleLog.map(item => `<li><span><strong>${esc(item.text)}</strong></span><small class="soft">${esc(new Date(item.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))}</small></li>`).join('')}</ul>`
-                : '<p class="small soft">아직 실행 기록이 없어요. 예약을 걸거나 BLE로 추출하면 시간과 결과가 여기에 남아요.</p>'}
-            </section>
-          </aside>
+        <div class="hub-2col"><div class="stack">${main}</div>
+          <aside class="stack"><section class="block"><details><summary>최근 실행 기록${bleLog.length ? ` ${bleLog.length}개` : ''}</summary><div class="stack">${log}</div></details></section>
+            ${schedMode === 'bleui' ? '' : '<div class="sub-actions"><button type="button" data-sched-mode="bleui">PC로 예약하기</button></div>'}</aside>
         </div>
       </div>`;
   }
@@ -1028,14 +982,14 @@
       view.innerHTML = connect();
     } else if (name === 'beans') {
       view.innerHTML = screens.pages.beans();
-    } else if (['live', 'journal', 'duel', 'monthly', 'grind', 'community'].includes(name)) {
+    } else if (['live', 'journal', 'duel', 'monthly', 'grind', 'flavor', 'community'].includes(name)) {
       view.innerHTML = screens.pages[name]();
     } else {
       view.innerHTML = list();
     }
 
     const tab = linking || name === 'connect' ? 'connect'
-      : name === 'beans' || name === 'community' ? 'beans'
+      : name === 'beans' || name === 'flavor' || name === 'community' ? 'beans'
       : name === 'ai' ? 'ai'
       : name === 'schedule' ? 'schedule'
       : name === 'kiosk' ? 'kiosk'
@@ -1049,6 +1003,7 @@
       : name === 'kiosk' ? '거치 대시보드 · 지훈의 브루 레시피'
       : name === 'live' ? '추출 중 · 지훈의 브루 레시피'
       : name === 'duel' ? '맛 대결 · 지훈의 브루 레시피'
+      : name === 'flavor' ? '향미 노트 · 지훈의 브루 레시피'
       : name === 'grind' ? '분쇄 가이드 · 지훈의 브루 레시피'
       : name === 'monthly' ? '한 달 결산 · 지훈의 브루 레시피'
       : name === 'journal' ? '추출 기록 · 지훈의 브루 레시피'
@@ -1121,6 +1076,13 @@
   view.addEventListener('pointerover', mark);
   // 주소는 누르는 순간에 바로 채워야 한다. 기다리는 일이 있는 처리와 섞으면 링크가 먼저 열린다.
   document.addEventListener('click', e => { const a = e.target.closest('[data-ask-app]'); if (a) openAi(a); });
+  document.addEventListener('click', e => {
+    const d = e.target.closest('summary')?.parentElement; if (!d) return;
+    if ('schedMore' in d.dataset) schedMore = !d.open;
+    if ('schedEdit' in d.dataset) schedEdit = !d.open;
+  });
+  // 단축어 앱도 진짜 링크로만 열린다. 넘어가기 전에 주소를 복사해 둔다.
+  document.addEventListener('click', e => { const a = e.target.closest('[data-shortcut]'); if (a) copyNow(a.dataset.shortcut).then(ok => notify(ok ? '주소를 복사했어요. 단축어 앱에 붙여 넣어 주세요' : '복사가 막혔어요. ‘주소만 다시 복사’를 눌러 주세요')); });
 
   async function handleBleConnect() {
     try {
@@ -1200,7 +1162,14 @@
     const scaleBtn = e.target.closest('[data-scale]');
     if (scaleBtn) { detailScale = Number(scaleBtn.dataset.scale); render(); return; }
     const goalBtn = e.target.closest('[data-sched-goal]');
-    if (goalBtn) { schedGoal = goalBtn.dataset.schedGoal; render(); return; }
+    if (goalBtn) { schedGoal = goalBtn.dataset.schedGoal; schedMore = true; render(); return; }
+    const quickBtn = e.target.closest('[data-sched-quick]');
+    if (quickBtn) {
+      const v = quickBtn.dataset.schedQuick;
+      schedTime = v.includes(':') ? v : hhmm(Date.now() + Number(v) * 60000); schedDays = 0;
+      document.getElementById('sched-time').value = schedTime; document.getElementById('sched-days').value = '0';
+      document.getElementById('sched-when').textContent = schedWhen(); return;
+    }
     const modeBtn = e.target.closest('[data-sched-mode]');
     if (modeBtn) { schedMode = modeBtn.dataset.schedMode; render(); return; }
     const aiTabBtn = e.target.closest('[data-ai-tab]');
@@ -1363,7 +1332,7 @@
       schedTime = parsed.time;
       schedRepeat = parsed.repeat;
       schedDays = parsed.days;
-      schedMode = 'iphone';
+      schedMode = 'iphone'; schedMore = schedRepeat !== 'once' || schedDays > 0;
       schedGoal = /마시|마실|완성|다\s*내려/.test(text) ? 'finish' : 'start';
       const title = (findRecipe(schedSlug) || parsed.recipe).title;
       notify(parsed.matchedExplicitly ? `${whenText(schedPlan().ts)} · ${title} (${REPEAT[schedRepeat]})로 채웠어요` : `시각만 채웠어요. 레시피는 ${title} 그대로예요`);
@@ -1415,7 +1384,7 @@
       });
       addLog('schedule', `${startTime} · ${r.title} 예약 등록`);
       nightMode = true;
-      schedDays = 0;
+      schedDays = 0; schedMore = schedEdit = false;
       notify(`${whenText(targetTs)} ${r.title} 예약을 시작했어요`);
       render();
     }
@@ -1456,8 +1425,8 @@
       render();
       return;
     }
-    if (e.target.id === 'sched-recipe' || e.target.id === 'sc-recipe' || e.target.id === 'bleui-recipe') {
-      schedSlug = e.target.value;
+    if (e.target.id === 'sched-recipe' || e.target.id === 'bleui-recipe') {
+      schedSlug = last = e.target.value; write(LAST, last);
       render();
       return;
     }
