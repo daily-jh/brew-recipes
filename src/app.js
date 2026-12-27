@@ -27,7 +27,12 @@
   let links = read(KEY);
   if (!links || typeof links !== 'object') { links = migrate(coreRecipes, read(LEGACY), nowIso()); write(KEY, links); }
   let brewed = read(BREWED) || {};
-  let customRecipes = Array.isArray(read(CUSTOM_KEY)) ? read(CUSTOM_KEY) : [];
+  let customRecipes = Array.isArray(read(CUSTOM_KEY)) ? read(CUSTOM_KEY) : [], customBase = customRecipes;
+  // 다른 탭에서 저장한 레시피를 지우지 않게 합친 뒤 저장한다
+  function saveCustom(fresh = false) {
+    if (!fresh) customRecipes = BrewJournal.sync(customBase, customRecipes, read(CUSTOM_KEY), 'slug');
+    customBase = customRecipes; write(CUSTOM_KEY, customRecipes);
+  }
   const allRecipes = () => [...coreRecipes, ...customRecipes];
   const findRecipe = slug => allRecipes().find(x => x.slug === slug);
   const isCustom = r => Boolean(r && r.source);
@@ -93,13 +98,13 @@
       map.set(item.slug, item);
     }
     customRecipes = [...map.values()];
-    write(CUSTOM_KEY, customRecipes);
+    saveCustom();
     return list.length;
   }
 
   function removeCustomRecipe(slug) {
     customRecipes = customRecipes.filter(r => r.slug !== slug);
-    write(CUSTOM_KEY, customRecipes);
+    saveCustom();
     if (last === slug) { last = coreRecipes[0].slug; write(LAST, last); }
   }
 
@@ -898,6 +903,7 @@
   const account = first => `<header class="band plain"><div class="in">${first ? `<a class="back" href="#${first.slug}">${esc(first.title)}</a>` : ''}<div class="top-bar"><h1 tabindex="-1">내 xBloom 계정</h1>${skinSwitcher('mobile-skin')}</div>
       <p class="soft">공유 링크로 레시피를 바로 가져오거나, xBloom 계정에 로그인해 내 계정의 다른 레시피까지 한 번에 대시보드로 불러올 수 있어요.</p></div></header>
     <div class="in page stack">
+      ${screens.backupCard()}
       <section class="block stack" aria-label="공유 링크 빠른 가져오기">
         <div class="title"><h2>공유 링크로 레시피 바로 가져오기</h2><span class="badge shared">로그인 불필요</span></div>
         <form id="share-import-form" class="nl-bar">
@@ -1463,7 +1469,7 @@
     restore(raw, empty, versions, replace) {
       if (replace) { customRecipes = []; links = migrate(coreRecipes, null, nowIso()); brewed = {}; }
       const wasEmpty = empty && !customRecipes.length, out = J.mergeExtras({ recipes: customRecipes, links, brewed, versions }, raw, coreRecipes), s = out.settings;
-      customRecipes = out.recipes; write(CUSTOM_KEY, customRecipes);
+      customRecipes = out.recipes; saveCustom(replace);
       links = out.links; write(KEY, links); brewed = out.brewed; write(BREWED, brewed);
       if (wasEmpty) {
         if (findRecipe(s.last)) { last = s.last; write(LAST, last); }
