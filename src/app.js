@@ -205,6 +205,7 @@
     { name: '거치 모드', href: '#kiosk', words: '키오스크 대시보드 저울 온수 비상 정지 시계 태블릿', icon: '<rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M8 21h8M12 18v3"/>' },
     { name: '계정 · 공유', href: '#account', words: '로그인 등록 공유 링크 가져오기 xbloom 클라우드', icon: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1-4 4-5.5 7.5-5.5s6.5 1.5 7.5 5.5"/>' },
     { name: '추출 기록', href: '#journal', words: '맛 평가 분쇄도 지도 물줄기 일지', icon: '<path d="M6 3.5h12v17H6zM9 8h6M9 12h6M9 16h3"/>' },
+    { name: '분쇄 가이드', href: '#grind', words: '분쇄도 굵기 마이크론 um µm 클릭 단계 코만단테 comandante c40 ek43 오드 ode 그라인더 환산', icon: '<path d="M7 3.5h10l-2 6H9zM9 9.5v4h6v-4M7 20.5h10l-1.5-7h-7z"/>' },
     { name: '맛 대결', href: '#duel', words: '비교 블라인드 투표 승패 전적', icon: '<path d="M4 7h7v9a3.5 3.5 0 0 1-7 0zM13 7h7v9a3.5 3.5 0 0 1-7 0z"/>' },
     { name: '한 달 결산', href: '#monthly', words: '통계 가격 지출 달력 월간', icon: '<path d="M4 6h16v14H4zM4 10.5h16M8.5 3.5v4M15.5 3.5v4"/>' },
     { name: '원두', href: '#beans', words: '구매 주문 재고 남은 양 로스터리 판매처 네이버 스토어 쇼핑', icon: '<path d="M5 8h14l-1 12H6zM9 8V6.5a3 3 0 0 1 6 0V8"/>' },
@@ -472,7 +473,7 @@
                 ${[0.75, 1, 1.25].map(f => `<button type="button" class="seg-btn" data-scale="${f}" aria-pressed="${detailScale === f}">×${f}</button>`).join('')}
               </div>
             </div>
-            <div class="sub-actions"><a href="#ai?dial=${baseRecipe.slug}">AI 맛 피드백으로 미세조정 →</a></div>
+            <div class="sub-actions"><a href="#grind?recipe=${baseRecipe.slug}">분쇄도 ${r.config.grinderSize} (약 ${BrewGrind.toMicron(r.config.grinderSize)}µm) 보고 바꾸기 →</a><a href="#ai?dial=${baseRecipe.slug}">AI 맛 피드백으로 미세조정 →</a></div>
           </div>
           <div class="block stack">
             ${state(baseRecipe) === 'none' ? '' : stateLabel(baseRecipe)}
@@ -1026,7 +1027,7 @@
       view.innerHTML = connect();
     } else if (name === 'beans') {
       view.innerHTML = screens.pages.beans();
-    } else if (['live', 'journal', 'duel', 'monthly', 'community'].includes(name)) {
+    } else if (['live', 'journal', 'duel', 'monthly', 'grind', 'community'].includes(name)) {
       view.innerHTML = screens.pages[name]();
     } else {
       view.innerHTML = list();
@@ -1047,6 +1048,7 @@
       : name === 'kiosk' ? '거치 대시보드 · 지훈의 브루 레시피'
       : name === 'live' ? '추출 중 · 지훈의 브루 레시피'
       : name === 'duel' ? '맛 대결 · 지훈의 브루 레시피'
+      : name === 'grind' ? '분쇄 가이드 · 지훈의 브루 레시피'
       : name === 'monthly' ? '한 달 결산 · 지훈의 브루 레시피'
       : name === 'journal' ? '추출 기록 · 지훈의 브루 레시피'
       : name === 'community' ? '커뮤니티 레시피 · 지훈의 브루 레시피'

@@ -164,6 +164,18 @@
     const list = [...now.list, made], drop = list.length > 20 ? list.find(v => v.n !== now.def) : null;
     return { all: { ...all, [slug]: { ...now, list: list.filter(v => v !== drop) } }, n: made.n };
   }
+  const baseOf = r => ({ grind: r.config.grinderSize, dose: r.config.dose, ratio: r.water / r.config.dose });
+  // 분쇄 가이드가 예전에 따로 적던 { 레시피: 분쇄도 }를 버전으로 바꾼다. 버전이 없던 레시피만 기본으로 정한다.
+  function takeGrinds(all, grinds, recipes, at) {
+    let out = all;
+    for (const [slug, grind] of Object.entries(grinds && typeof grinds === 'object' && !Array.isArray(grinds) ? grinds : {})) {
+      const r = recipes.find(x => x.slug === slug);
+      if (!r || !r.config || !Number.isInteger(grind) || grind < 1 || grind > 80) continue;
+      const base = baseOf(r), first = !out[slug], made = addVersion(out, slug, { grind, ratio: base.ratio, why: '분쇄 가이드에서 정한 분쇄도' }, base, at);
+      out = first && made.n > 1 ? { ...made.all, [slug]: { ...made.all[slug], def: made.n } } : made.all;
+    }
+    return out;
+  }
   function mergeVersions(have, input, at) {
     const out = { ...have };
     for (const [slug, v] of Object.entries(input && typeof input === 'object' && !Array.isArray(input) ? input : {})) {
@@ -428,7 +440,8 @@
       if (url && !(links[slug] && links[slug].url)) links[slug] = { url, verified: l.verified === true, fingerprint: l.fingerprint ? text(l.fingerprint, 40) : null, result: null, at: isoOr(l.at, null) };
       if (typeof done === 'string' && !brewed[slug]) brewed[slug] = text(done, 40);
     }
-    return { recipes: [...have.recipes, ...recipes], links, brewed, versions: mergeVersions(have.versions || {}, input.versions, new Date(0).toISOString()), settings: obj(input.settings), addedRecipes: recipes.length, skipped };
+    const all = [...cores, ...have.recipes, ...recipes], versions = mergeVersions(have.versions || {}, input.versions, new Date(0).toISOString());
+    return { recipes: [...have.recipes, ...recipes], links, brewed, versions: takeGrinds(versions, input.grinds, all, new Date(0).toISOString()), settings: obj(input.settings), addedRecipes: recipes.length, skipped };
   }
 
   // 일주일 넘게 보관하지 않았고 그 뒤로 새 기록이 있을 때만 알린다. 한 번 들어와 보면 다시 일주일을 쉰다.
@@ -455,7 +468,7 @@
   }
 
   root.BrewJournal = {
-    DAY, ROASTS, PROCESSES, TASTES, STRENGTHS, tasteLabel, restDays, freshness, pace, supply, cupPrice, rank, favorite, nextGrind, nextStep, shiftRatio, withSet, addVersion, mergeVersions,
+    DAY, ROASTS, PROCESSES, TASTES, STRENGTHS, tasteLabel, restDays, freshness, pace, supply, cupPrice, rank, favorite, nextGrind, nextStep, shiftRatio, withSet, baseOf, addVersion, takeGrinds, mergeVersions,
     overhead, startFor, trim, makeBean, makeBrew, makeDuel, makeRecipe, exportText, merge, mergeExtras, backupDue,
     fit, makeAbout, bagPrompt, parseBag, measure, diagnose, monthOf, month, recommend, standings,
   };

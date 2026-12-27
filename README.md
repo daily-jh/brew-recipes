@@ -12,6 +12,7 @@
 - **주요 경로**:
   - `#` — 오늘 챙길 것(추천, 맛 평가, 원두 주문), 검색, 상태 요약, 고른 레시피와 물줄기 비교, 레시피 목록, 최근 기록
   - `#live` — 실시간 추출. 머신 저울 값으로 컵이 차고 계획과 실제 물줄기를 겹쳐 그린다. 끝나면 맛을 묻고 다음 분쇄도를 고른다. 머신 없이 12배속 연습 재생도 된다
+  - `#grind` — 분쇄 가이드. 단계(1~80)와 µm, 다른 그라인더 눈금을 `src/grind.js`로 서로 바꾸고, 고른 분쇄도를 지금 쓰는 원두(없으면 레시피의 기본 버전)에 버전으로 저장한다. 환산은 어림값이다
   - `#journal` — 추출 기록, 분쇄도 맛 지도, 기록 보관(iCloud 단축어, 파일)과 되돌리기
   - `#<slug>` — 레시피 상세(용량 스케일러 `×0.75 / ×1.0 / ×1.25`, BLE 바로 추출, 예약 이동, AI 맛 조정, 2종 비교, 추출 확인)
   - `#ai` — AI 스튜디오(원두→Claude/ChatGPT/Gemini 프롬프트 원클릭 연동, xBloom 공유 링크·AI JSON 즉시 가져오기, 맛 피드백 즉시 미세조정)
@@ -84,4 +85,4 @@ python3 src/fonts/subset.py <PretendardVariable.woff2>
 
 `brew-links`(예전 값, 읽기만 함), `brew-links-v2`(링크와 검증 상태), `brew-extracted`(머신 추출 확인), `brew-last`(마지막으로 고른 레시피), `brew-skin-v2`(디자인 스킨), `brew-kiosk-pins`(거치 빠른 추출 3슬롯), `brew-ble-log`(BLE 실행 기록), `brew-custom-recipes`(가져온 계정·공유·AI 레시피), `brew-xbloom-session`(로그인 유지 세션 토큰), `brew-schedule`(걸어 둔 예약의 시각과 이름, 새로고침으로 풀렸는지 알리는 용도).
 
-기록과 원두: `brew-beans`(봉투), `brew-journal`(추출 기록 300잔, 물줄기는 최근 40잔), `brew-bean-prefs`(쓰는 원두, 배송일), `brew-pending-buy`(다녀온 판매처), `brew-reading`(레시피를 고르는 중인 원두), `brew-duel`·`brew-duels`(진행 중인 맛 대결과 전적), `brew-live`(내리는 중인 잔. 화면이 꺼지면 ‘끝 확인 못 함’으로 남긴다). `brew-versions`(레시피마다 바꾼 값과 기본 버전), `brew-backup`(마지막으로 보관한 때). 모두 이 브라우저에만 있다.
+기록과 원두: `brew-beans`(봉투), `brew-journal`(추출 기록 300잔, 물줄기는 최근 40잔), `brew-bean-prefs`(쓰는 원두, 배송일), `brew-pending-buy`(다녀온 판매처), `brew-reading`(레시피를 고르는 중인 원두), `brew-duel`·`brew-duels`(진행 중인 맛 대결과 전적), `brew-live`(내리는 중인 잔. 화면이 꺼지면 ‘끝 확인 못 함’으로 남긴다). `brew-versions`(레시피마다 바꾼 값과 기본 버전), `brew-grinds`(예전 분쇄 가이드 값. 열 때 버전으로 옮기고 비운다), `brew-backup`(마지막으로 보관한 때). 모두 이 브라우저에만 있다.
