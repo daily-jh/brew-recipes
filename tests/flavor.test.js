@@ -15,12 +15,22 @@ test('쉼표로 나누고 겹친 노트는 한 번만 남긴다', () => {
 test('세기는 적힌 칸 수 그대로 두고 이상한 값은 버린다', () => {
   assert.deepEqual(F.level('2/4'), { n: 2, of: 4 });
   for (const v of ['5/4', '2', '', null, '1/99']) assert.equal(F.level(v), null);
-  assert.deepEqual(J.makeAbout({ from: 'photo', notes: 'a', body: ' 2 / 4', acidity: '9/4' }), { from: 'photo', origin: '', notes: 'a', body: '2/4', acidity: '' });
+  assert.deepEqual(J.makeAbout({ from: 'photo', notes: 'a', body: ' 2 / 4', acidity: '9/4' }), { from: 'photo', desc: '', origin: '', notes: 'a', body: '2/4', acidity: '' });
 });
 test('다시 읽은 답에 빠진 값이 있어도 알던 것은 남는다', () => {
   const old = J.makeAbout({ from: 'user', notes: '꿀', body: '2/4' });
-  assert.deepEqual(J.mergeAbout(old, J.makeAbout({ from: 'photo', notes: '', acidity: '1/4' })), { from: 'photo', origin: '', notes: '꿀', body: '2/4', acidity: '1/4' });
+  assert.deepEqual(J.mergeAbout(old, J.makeAbout({ from: 'photo', notes: '', acidity: '1/4' })), { from: 'photo', desc: '', origin: '', notes: '꿀', body: '2/4', acidity: '1/4' });
   assert.equal(J.mergeAbout(old, null), old); assert.equal(J.mergeAbout(undefined, null), null);
+});
+test('원두 등급은 정한 네 가지만 받고 기록을 옮겨도 남는다', () => {
+  const at = new Date(0).toISOString(), bean = grade => J.makeBean({ name: 'x', grams: 200, grade, about: { from: 'user', desc: '고소한 커피' } }, 'x', at);
+  assert.deepEqual(['SSS', 'S', 'A', 'B', 'C', undefined].map(g => bean(g).grade), ['SSS', 'S', 'A', 'B', '', '']);
+  const back = J.merge({ beans: [], brews: [] }, J.exportText({ beans: [bean('SSS')], brews: [] }), at).beans[0];
+  assert.deepEqual([back.grade, back.about.desc], ['SSS', '고소한 커피']);
+});
+test('다시 살 원두는 내 등급이 높은 것부터 보인다', () => {
+  const at = new Date(0).toISOString(), beans = [['a', ''], ['b', 'B'], ['c', 'S']].map(([id, grade]) => J.makeBean({ name: id, grams: 200, grade }, id, at));
+  assert.deepEqual(J.rank(beans, []).map(x => x.bean.id), ['c', 'a', 'b']);
 });
 test('맛을 표시한 잔만 세고, 기록을 옮겨도 남는다', () => {
   const rows = [{ beanId: 'a', felt: ['밀크 초콜릿'] }, { beanId: 'a', felt: [] }, { beanId: 'a' }, { beanId: 'b', felt: ['꿀'] }];

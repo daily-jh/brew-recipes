@@ -1,6 +1,6 @@
 // 추출 기록과 내 원두의 계산. 화면도 저장소도 모르는 순수 함수라 Node 테스트에서 그대로 돈다.
-//   원두 bean  { id, name, shop, url, price, grams, left, roast, process, roastedOn, boughtAt, grinds: { 레시피: 분쇄도 }, about, pick }
-//     about { from: 'page' | 'photo' | 'search' | 'user', origin, notes, body, acidity }  상품 페이지나 캡처에서 읽거나 직접 적은 것. 세기는 '2/4'처럼 판매처의 칸 수 그대로    pick { slug, why }  이 원두에 고른 레시피
+//   원두 bean  { id, name, shop, url, price, grams, left, roast, process, roastedOn, boughtAt, grinds: { 레시피: 분쇄도 }, about, pick, grade }  grade 는 내가 매긴 'SSS' | 'S' | 'A' | 'B' | ''
+//     about { from: 'page' | 'photo' | 'search' | 'user', desc, origin, notes, body, acidity }  상품 페이지나 캡처에서 읽거나 직접 적은 것. 세기는 '2/4'처럼 판매처의 칸 수 그대로    pick { slug, why }  이 원두에 고른 레시피
 //   기록 brew  { id, at, slug, title, tone, beanId, beanName, dose, grind, water, cup, seconds, planned, status, taste, again, trace: [[초, 물, 컵]] }
 (function (root) {
   const DAY = 86400000;
@@ -59,6 +59,8 @@
 
   const cupPrice = (bean, dose = 15) => bean.price > 0 && bean.grams > 0 ? Math.round(bean.price / bean.grams * dose) : null;
 
+  // 등급이 없는 원두는 아직 모르는 것이라 B보다는 앞에 둔다.
+  const GRADE_WEIGHT = { SSS: 4, S: 3, A: 2, '': 1, B: 0 };
   // 원두마다 몇 잔을 마셨고 얼마나 맞았는지. 다시 살 순서가 된다.
   function rank(beans, brews) {
     const groups = new Map();
@@ -73,7 +75,7 @@
       const good = rated.filter(b => b.taste === 0).length, again = mine.filter(b => b.again).length;
       // 한두 잔의 우연이 앞서지 않게 가상의 두 잔(한 잔 만족)을 섞는다.
       return { ...g, cups: mine.length, rated: rated.length, good, again, score: (good + again + 1) / (rated.length + again + 2) + (g.times - 1) * 0.1 };
-    }).sort((a, b) => b.score - a.score || Date.parse(b.bean.boughtAt) - Date.parse(a.bean.boughtAt));
+    }).sort((a, b) => GRADE_WEIGHT[b.bean.grade || ''] - GRADE_WEIGHT[a.bean.grade || ''] || b.score - a.score || Date.parse(b.bean.boughtAt) - Date.parse(a.bean.boughtAt));
   }
 
   // 만족한 잔이 가장 많은 배전도와 가공. 만족한 잔이 두 잔은 있어야 말한다.
@@ -365,11 +367,12 @@
   const isoOr = (v, or) => Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : or;
 
   const makeLevel = v => { const m = /^\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*$/.exec(String(v || '')); return m && Number(m[2]) >= 3 && Number(m[2]) <= 10 && Number(m[1]) <= Number(m[2]) ? `${Number(m[1])}/${Number(m[2])}` : ''; };
-  const makeAbout = a => a && ['page', 'photo', 'search', 'user'].includes(a.from) ? { from: a.from, origin: text(a.origin, 80), notes: text(a.notes, 120), body: makeLevel(a.body), acidity: makeLevel(a.acidity) } : null;
+  const GRADES = ['SSS', 'S', 'A', 'B'];
+  const makeAbout = a => a && ['page', 'photo', 'search', 'user'].includes(a.from) ? { from: a.from, desc: text(a.desc, 240), origin: text(a.origin, 80), notes: text(a.notes, 120), body: makeLevel(a.body), acidity: makeLevel(a.acidity) } : null;
   // 다시 읽은 답에 빠진 값이 있어도 알던 것은 지우지 않는다.
   function mergeAbout(old, next) {
     if (!old || !next) return next || old || null;
-    const keep = Object.fromEntries(['origin', 'notes', 'body', 'acidity'].map(k => [k, next[k] || old[k] || '']));
+    const keep = Object.fromEntries(['desc', 'origin', 'notes', 'body', 'acidity'].map(k => [k, next[k] || old[k] || '']));
     return { ...keep, from: next.from };
   }
   function makeBean(input, id, at) {
@@ -382,6 +385,7 @@
       price: Math.round(num(input.price, 0, 1000000)), grams, left: input.left === undefined ? grams : num(input.left, 0, 5000),
       roast: ROASTS.includes(input.roast) ? input.roast : '라이트', process: PROCESSES.includes(input.process) ? input.process : '워시드',
       roastedOn: fromDate(input.roastedOn) === null ? '' : input.roastedOn, boughtAt: isoOr(input.boughtAt, at), grinds, ratios,
+      grade: GRADES.includes(input.grade) ? input.grade : '',
       about: makeAbout(input.about), pick: input.pick && input.pick.slug ? { slug: text(input.pick.slug, 80), why: text(input.pick.why, 300) } : null,
     };
   }
@@ -408,7 +412,16 @@
   const exportText = data => JSON.stringify({
     format: 'jh-brew-journal', version: 1, beans: data.beans, brews: data.brews, duels: data.duels || [],
     ...(data.extras ? { savedAt: data.at, recipes: data.extras.recipes, links: data.extras.links, brewed: data.extras.brewed, versions: data.extras.versions, settings: data.extras.settings } : {}),
+    ...(data.shots ? { shots: data.shots } : {}),
   });
+  // 백업 파일을 열어 본다. 되돌리기 전에 무엇이 들었는지 보여 주려고 아무것도 바꾸지 않는다.
+  function readBackup(raw) {
+    let input;
+    try { input = JSON.parse(String(raw).trim()); } catch { throw new Error('기록을 읽지 못했어요. 파일이 잘렸거나, 글을 처음부터 끝까지 복사하지 않았을 수 있어요.'); }
+    if (!input || input.format !== 'jh-brew-journal' || !Array.isArray(input.beans) || !Array.isArray(input.brews)) throw new Error('브루 기록 형식이 아니에요. 기록 화면에서 보관한 파일이나 복사한 글을 넣어 주세요.');
+    const count = v => Array.isArray(v) ? v.length : 0;
+    return { at: isoOr(input.savedAt, ''), beans: count(input.beans), brews: count(input.brews), recipes: count(input.recipes), duels: count(input.duels), shots: Array.isArray(input.shots) ? input.shots : [] };
+  }
 
   // ---- XBRW++ 와 주고받기. 형식은 그 앱의 docs/url-scheme.md 와 brewExport.ts(version 1)를 따른다 ----
   const fold = s => String(s || '').toLowerCase().replace(/[\s·,()]+/g, '');
@@ -491,12 +504,11 @@
     return now - Math.max(at, Number(state.seen) || 0, Math.min(...times)) > 7 * DAY;
   }
   function merge(data, raw, at) {
-    let input;
-    try { input = JSON.parse(String(raw).trim()); } catch { throw new Error('기록을 읽지 못했어요. 처음부터 끝까지 복사했는지 확인해 주세요.'); }
-    if (!input || input.format !== 'jh-brew-journal' || !Array.isArray(input.beans) || !Array.isArray(input.brews)) throw new Error('브루 기록 형식이 아니에요. 기록 화면에서 보관한 파일이나 복사한 글을 넣어 주세요.');
+    readBackup(raw);
+    const input = JSON.parse(String(raw).trim()), ID = /^[\w-]{1,40}$/; // id는 화면의 속성에 그대로 들어간다
     const knownBeans = new Set(data.beans.map(b => b.id)), knownBrews = new Set(data.brews.map(b => b.id));
-    const newBeans = input.beans.filter(b => b && b.id && b.name && !knownBeans.has(b.id)).map(b => makeBean(b, b.id, at));
-    const newBrews = input.brews.filter(b => b && b.id && b.slug && !knownBrews.has(b.id)).map(makeBrew);
+    const newBeans = input.beans.filter(b => b && ID.test(b.id) && b.name && !knownBeans.has(b.id)).map(b => makeBean(b, b.id, at));
+    const newBrews = input.brews.filter(b => b && ID.test(b.id) && b.slug && !knownBrews.has(b.id)).map(makeBrew);
     // 이미 있는 봉투에 저쪽 기기의 잔이 더해지면 그만큼 남은 양도 준다.
     const beans = data.beans.map(b => ({ ...b, left: Math.max(0, Math.round((b.left - newBrews.filter(x => x.beanId === b.id).reduce((n, x) => n + x.dose, 0)) * 10) / 10) }));
     const had = data.duels || [], newDuels = (Array.isArray(input.duels) ? input.duels : []).filter(d => d && d.id && d.a && d.b && !had.some(x => x.id === d.id)).map(d => makeDuel(d, at));
@@ -508,8 +520,8 @@
   }
 
   root.BrewJournal = {
-    DAY, ROASTS, PROCESSES, TASTES, STRENGTHS, tasteLabel, restDays, freshness, pace, supply, cupPrice, rank, favorite, nextGrind, nextStep, shiftRatio, withSet, baseOf, addVersion, takeGrinds, mergeVersions,
-    overhead, startFor, trim, makeBean, makeBrew, makeDuel, makeRecipe, xbrwLink, fromXbrw, exportText, merge, mergeExtras, backupDue,
+    DAY, GRADES, ROASTS, PROCESSES, TASTES, STRENGTHS, tasteLabel, restDays, freshness, pace, supply, cupPrice, rank, favorite, nextGrind, nextStep, shiftRatio, withSet, baseOf, addVersion, takeGrinds, mergeVersions,
+    overhead, startFor, trim, makeBean, makeBrew, makeDuel, makeRecipe, xbrwLink, fromXbrw, exportText, readBackup, merge, mergeExtras, backupDue,
     fit, makeAbout, mergeAbout, bagPrompt, parseBag, measure, diagnose, monthOf, month, recommend, standings,
   };
 })(globalThis);
