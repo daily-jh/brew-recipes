@@ -366,20 +366,20 @@
     // 이 원두에 고른 레시피와 분쇄도. 다른 원두를 보고 있었다면 여기서 바로 이 원두로 바꾼다.
     function fitCard(b) {
       const r = b.pick && findRecipe(b.pick.slug), g = r && usedSet(r, b).grind;
-      return `<section class="block stack"><h2>맞는 레시피</h2>${r ? `<p><a class="link" href="#${esc(r.slug)}">${esc(r.title)}</a>, 분쇄도 <strong>${g}</strong> (약 ${G.toMicron(g)}µm)</p>${b.pick.why ? `<p class="small soft">${esc(b.pick.why)}</p>` : ''}` : '<p class="small soft">아직 고른 레시피가 없어요.</p>'}
-        <div class="btn-row">${b.left > 0 && activeBean() !== b ? `<button type="button" class="btn main" data-use-bean="${b.id}">이 원두로 바꾸기</button>` : ''}${r ? '' : `<a class="btn subtle" href="#beans?read=${b.id}">레시피 고르기</a>`}</div></section>`;
+      return `<section class="block stack"><h2>맞는 레시피</h2>${r ? `<p><a class="link" href="#${esc(r.slug)}">${esc(r.title)}</a> · 분쇄도 <strong>${g}</strong> (약 ${G.toMicron(g)}µm)</p>${b.pick.why ? `<p class="small soft">${esc(b.pick.why)}</p>` : ''}` : '<p class="small soft">아직 고른 레시피가 없어요.</p>'}
+        <div class="btn-row">${b.left > 0 && activeBean() !== b ? `<button type="button" class="btn main" data-use-bean="${b.id}">이 원두로 바꾸기</button>` : ''}${r ? `<a class="btn subtle sm" href="#grind?recipe=${esc(r.slug)}">분쇄도 바꾸기</a><a class="btn subtle sm" href="#ai?dial=${esc(r.slug)}">맛 조정</a>` : `<a class="btn subtle" href="#beans?read=${b.id}">레시피 고르기</a>`}</div></section>`;
     }
     function flavorPage() {
       const b = beanOf(tasting) || activeBean() || beans[0];
       const head = `<header class="band plain"><div class="in"><a class="back" href="#beans">원두 모두 보기</a><h1 tabindex="-1">${b ? `${esc(b.name)} ${gradeTag(b)}` : '향미 노트'}</h1></div></header>`;
-      if (!b) return `${head}<div class="in page"><p>원두를 등록하면 노트마다 어떻게 느껴지는지 알려 드려요.</p><div class="btn-row"><a class="btn main" href="#beans">원두 등록하기</a></div></div>`;
+      if (!b) return `${head}<div class="in page"><section class="block editorial-empty"><img src="img/bean-bag.jpg" alt="스페셜티 원두 봉투와 원두" width="840" height="630"><div class="stack"><h2>원두별 컵 노트와 테이스팅 가이드</h2><p class="soft">원두를 등록하면 노트마다 어떻게 느껴지는지, 식는 동안 어떤 향이 열리는지 차례로 알려 드려요.</p><div class="btn-row"><a class="btn main" href="#beans">원두 등록하기</a></div></div></section></div>`;
       const notes = notesOf(b), got = F.felt(brews, b.id), last = brews.find(x => x.beanId === b.id && !hidden(x)), mine = F.mine(brews.filter(x => !hidden(x))).slice(0, 6);
       const count = w => got.cups ? `<p class="small ${got.count[w] ? '' : 'soft'}">${got.count[w] ? `맛을 남긴 ${got.cups}잔 중 ${got.count[w]}잔에서 느꼈어요` : '아직 찾지 못했어요'}</p>` : '';
       const group = Object.entries(F.WHEN).map(([k, w]) => ({ ...w, rows: notes.filter(n => n.family && n.family.when === k) })), other = notes.filter(n => !n.family);
       return `${head}<div class="in hub-grid"><div class="hub-2col"><div class="stack">
         <section class="block stack">${beans.length > 1 ? `<div><label for="flavor-bean">원두</label><select id="flavor-bean">${beans.map(x => `<option value="${x.id}" ${x === b ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
           ${b.about && b.about.desc ? `<p>${esc(b.about.desc)}</p>` : ''}
-          <p class="small soft">${[b.shop, b.about && b.about.origin, b.roast, b.process].filter(Boolean).map(esc).join(', ')}</p>
+          <p class="small soft">${[b.shop, b.about && b.about.origin, b.roast, b.process].filter(Boolean).map(esc).join(' · ')}</p>
           <p class="small">${b.left > 0 ? `${Math.round(b.left)}g, ${cupsLeft(b)}잔 남음` : '다 마신 원두예요'}</p>${levels(b)}
           ${notes.length ? `<ul class="notes">${notes.map(n => `<li>${dot(n.family)}${esc(n.word)}</li>`).join('')}</ul>${b.about.from === 'search' ? '<p class="small warn">검색으로 찾은 노트라 실제와 다를 수 있어요.</p>' : ''}`
             : `<p>아직 컵 노트가 없어요. 상품 화면을 읽거나 직접 적어 주세요.</p><div class="btn-row"><a class="btn main" href="#beans?read=${b.id}">상품 화면 읽기</a></div>`}
@@ -389,9 +389,9 @@
         ${notes.length ? `<section class="block stack"><h2>식는 동안 차례로 찾아보기</h2>
           ${group.map(g => `<div class="stage"><h3>${g.name}</h3><p class="small soft">${g.note}</p>${g.rows.length ? `<ul class="note-list">${g.rows.map(n => `<li>${dot(n.family)}<div><strong>${esc(n.word)}</strong><p>${n.family.hint}</p><p class="small soft">${n.family.try}</p>${count(n.word)}</div></li>`).join('')}</ul>` : ''}</div>`).join('')}
           ${other.length ? `<p class="small soft">${other.map(n => esc(n.word)).join(', ')}: 설명을 준비하지 못한 노트예요. 비슷한 음식의 향을 떠올리며 찾아보세요.</p>` : ''}</section>` : ''}</div>
-        <div class="stack">${last ? `<section class="block stack"><h2>${esc(when(last.at))}에 내린 잔</h2>${feltRow(last)}</section>` : '<section class="block"><h2>느낀 맛 표시하기</h2><p class="small soft">이 원두로 한 잔 내리면 느낀 맛을 여기에 남길 수 있어요.</p></section>'}
+        <div class="stack">${last ? `<section class="block stack"><h2>${esc(when(last.at))}에 내린 잔</h2>${feltRow(last)}</section>` : '<section class="block stack"><h2>느낀 맛 표시하기</h2><p class="small soft">이 원두로 한 잔 내리면 느낀 맛을 여기에 남길 수 있어요.</p></section>'}
         ${mine.length ? `<section class="block stack"><h2>내가 자주 느낀 맛</h2><ul class="grind-same">${mine.map(m => `<li><span>${dot(m.family)} ${m.family.name}</span><strong>${m.n}잔</strong></li>`).join('')}</ul></section>` : ''}
-        <section class="block"><details><summary>맛 갈래 모두 보기</summary><ul class="note-list">${F.FAMILIES.map(f => `<li>${dot(f)}<div><strong>${f.name}</strong><p class="small">${f.hint}</p><p class="small soft">${f.try}</p></div></li>`).join('')}</ul></details></section></div></div></div>`;
+        <section class="block card-details"><details><summary>맛 갈래 모두 보기</summary><ul class="note-list">${F.FAMILIES.map(f => `<li>${dot(f)}<div><strong>${f.name}</strong><p class="small">${f.hint}</p><p class="small soft">${f.try}</p></div></li>`).join('')}</ul></details></section></div></div></div>`;
     }
 
     // ---- 분쇄 가이드 ----
@@ -417,7 +417,7 @@
       if (!hit) return `<p class="small warn">${g ? `${g.name}의 ${g.unit}은 ${g.min}부터 ${g.max}까지예요.` : '0보다 큰 숫자를 넣어 주세요.'}</p>`;
       return `<p>xBloom <strong>${hit.click}</strong>단계${g ? `, 약 ${hit.um}µm` : `가 가장 가까워요 (약 ${G.toMicron(hit.click)}µm)`}</p>
         ${hit.out ? `<p class="small warn">xBloom이 갈 수 있는 굵기보다 ${hit.out === 'fine' ? '가늘어서 가장 가는' : '굵어서 가장 굵은'} 단계로 골랐어요.</p>` : ''}
-        <button type="button" class="btn" data-dial-to="${hit.click}">위 눈금을 ${josa(String(hit.click), '으로', '로')} 옮기기</button>`;
+        <button type="button" class="btn subtle" data-dial-to="${hit.click}">위 눈금을 ${josa(String(hit.click), '으로', '로')} 옮기기</button>`;
     }
     const sameView = () => G.GRINDERS.map(g => { const v = G.settingFor(g.key, dial.click); return `<li><span>${g.name}</span><strong>${v === null ? '범위 밖' : `${v}${g.unit === '클릭' ? '클릭' : ''}`}</strong></li>`; }).join('');
     function dialMarks() {
@@ -428,8 +428,10 @@
     }
     function grindPage() {
       const { base } = dialNow(), g = G.grinder(other.key);
-      return `<header class="band plain"><div class="in"><a class="back" href="#${esc(base.slug)}">${esc(base.title)}</a><h1 tabindex="-1">분쇄 가이드</h1></div></header><div class="in hub-grid"><div class="hub-2col"><div class="stack">
-        <section class="block stack" id="dial"><div><label for="dial-slug">레시피</label><select id="dial-slug">${ctx.recipes().map(r => `<option value="${esc(r.slug)}" ${r.slug === base.slug ? 'selected' : ''}>${esc(r.title)}</option>`).join('')}</select></div>
+      return `<header class="band plain"><div class="in"><a class="back" href="#${esc(base.slug)}">${esc(base.title)}</a><div class="top-bar"><h1 tabindex="-1">분쇄 가이드</h1><a class="chip" href="#flavor">향미 노트</a></div></div></header><div class="in hub-grid"><div class="hub-2col"><div class="stack">
+        <section class="block stack" id="dial">
+          <div class="editorial-banner"><img src="img/grind-dial.jpg" alt="가는 입자부터 굵은 입자까지 분쇄 굵기 비교" width="960" height="540"></div>
+          <div><label for="dial-slug">레시피</label><select id="dial-slug">${ctx.recipes().map(r => `<option value="${esc(r.slug)}" ${r.slug === base.slug ? 'selected' : ''}>${esc(r.title)}</option>`).join('')}</select></div>
           <div id="dial-out" class="stack" aria-live="polite">${dialView()}</div>
           <input type="range" id="dial-click" min="${G.MIN}" max="${G.MAX}" step="1" value="${dial.click}" aria-label="분쇄도 단계">
           <p class="supply-key" aria-hidden="true"><span>가늘게 1</span><span>80 굵게</span></p>
@@ -462,9 +464,10 @@
     }
     const commRow = r => {
       const have = ctx.recipes().find(x => x.shareUrl === r.url);
-      return `<li><div><strong>${esc(r.name)}</strong><p class="small soft">${[r.why && r.why.length ? r.why.join(', ') : [r.origins.join(', '), r.process, r.roast].filter(Boolean).join(', '), r.author, r.likes ? `좋아요 ${r.likes.toLocaleString('ko-KR')}` : ''].filter(Boolean).map(esc).join('<br>')}</p>
-        <p class="small">원두 ${r.dose}g, 물 ${r.water}ml, 분쇄도 ${r.grind}, ${r.pours}번 나눠 붓기${r.pod ? '. xPod용으로 올라온 레시피예요' : ''}</p></div>
-        ${have ? `<a class="btn sm" href="#${esc(have.slug)}">열기</a>` : `<button type="button" class="btn sm" data-comm-take="${r.id}" ${comm.busy ? 'disabled' : ''}>${comm.busy === r.id ? '가져오는 중' : '가져오기'}</button>`}</li>`;
+      const sub = [r.why && r.why.length ? r.why.join(' · ') : [r.origins.join(', '), r.process, r.roast].filter(Boolean).join(' · '), r.author, r.likes ? `좋아요 ${r.likes.toLocaleString('ko-KR')}` : ''].filter(Boolean).map(esc).join(' · ');
+      return `<li class="comm-item"><div class="comm-info"><strong>${esc(r.name)}</strong>${sub ? `<p class="small soft">${sub}</p>` : ''}
+        <div class="meta"><span>${r.dose}g</span><span>${r.water}ml</span><span>분쇄 ${r.grind}</span><span>${r.pours}회 붓기</span>${r.pod ? '<span class="badge shared">xPod</span>' : ''}</div></div>
+        ${have ? `<a class="btn sm subtle" href="#${esc(have.slug)}">열기</a>` : `<button type="button" class="btn sm subtle" data-comm-take="${r.id}" ${comm.busy ? 'disabled' : ''}>${comm.busy === r.id ? '가져오는 중' : '가져오기'}</button>`}</li>`;
     };
     function commFound() {
       const found = C.search(comm.rows, comm.query);
@@ -472,15 +475,15 @@
     }
     function communityPage() {
       const b = commBean(), top = comm.rows && b ? C.similar(comm.rows, b) : [];
-      const outside = `<a class="link" href="${C.SITE}" ${ext}>xBloom 커뮤니티 열기</a>`;
-      const near = !b ? '<p>원두를 등록하면 산지와 가공이 가까운 레시피를 골라 드려요. <a class="link" href="#beans">원두 등록하기</a></p>'
+      const outside = `<a class="link small" href="${C.SITE}" ${ext}>xBloom 커뮤니티 열기 ↗</a>`;
+      const near = !b ? `<div class="stack"><p class="soft">원두를 등록하면 산지와 가공이 가까운 레시피를 자동으로 골라 드려요.</p><div class="btn-row"><a class="btn subtle sm" href="#beans">원두 등록하기</a></div></div>`
         : `<h2>${esc(b.name)}에 가까운 레시피</h2>${C.wanted(b).origins.length || b.process === '블렌드' ? '' : '<p class="small soft">원두 이름에서 산지를 알 수 없어 가공과 배전도로만 골랐어요. 이름에 산지를 넣으면 더 정확해요.</p>'}
-          ${top.length ? `<ul class="rebuy">${top.map(commRow).join('')}</ul>` : '<p>가까운 레시피가 없어요. 아래에서 직접 찾아보세요.</p>'}`;
+          ${top.length ? `<ul class="rebuy">${top.map(commRow).join('')}</ul>` : '<p class="small soft">가까운 레시피가 없어요. 아래에서 직접 찾아보세요.</p>'}`;
       return `<header class="band plain"><div class="in"><a class="back" href="#beans">원두</a><h1 tabindex="-1">커뮤니티 레시피</h1><p class="soft">xBloom 커뮤니티에 올라온 Studio용 레시피예요. 가져온 레시피는 내 레시피에 더해지고 계정에는 등록하지 않아요.</p></div></header>
         <div class="in page stack">${comm.error ? `<section class="block stack"><p class="warn" role="alert">${esc(comm.error)}</p><p class="small soft">커뮤니티에서 공유 링크를 복사해 <a class="link" href="#ai?tab=import">가져오기</a>에 붙여 넣어도 돼요.</p><div class="btn-row"><button type="button" class="btn main" data-comm-retry>다시 시도</button></div>${outside}</section>`
           : !comm.rows ? '<p role="status">커뮤니티 목록을 불러오고 있어요</p>'
           : `${comm.fail ? `<p class="warn" role="alert">${esc(comm.fail)}</p>` : ''}<section class="block stack">${near}</section>
-            <section class="block stack"><h2>직접 찾기</h2><input class="field" id="comm-q" type="search" autocomplete="off" aria-label="커뮤니티 레시피 찾기" placeholder="산지, 가공, 로스터리 이름" value="${esc(comm.query)}"><div id="comm-found">${commFound()}</div>${outside}</section>`}</div>`;
+            <section class="block stack"><div class="title"><h2>직접 찾기</h2>${outside}</div><input class="field" id="comm-q" type="search" autocomplete="off" aria-label="커뮤니티 레시피 찾기" placeholder="산지, 가공, 로스터리 이름" value="${esc(comm.query)}"><div id="comm-found">${commFound()}</div></section>`}</div>`;
     }
     async function takeShared(id) {
       const row = comm.rows.find(r => r.id === id), b = commBean();
@@ -549,10 +552,10 @@
         <p>${backup.at ? `${esc(when(new Date(backup.at).toISOString()))}에 보관했어요.` : '아직 보관한 적이 없어요.'}</p>
         <p class="small soft">지금 ${infoText({ beans: beans.length, brews: brews.length, recipes: ctx.extras().recipes.length, shots: n })}과 설정이 이 브라우저에만 있어요. 브라우저 기록을 지우면 함께 사라져요. xBloom 로그인은 백업에 담지 않아요.</p>
         ${backup.asked ? `<div class="ask" role="status"><p><strong>백업 파일이 저장됐나요?</strong></p><div class="btn-row"><button type="button" class="btn main sm" data-backup-done="yes">네, 저장됐어요</button><button type="button" class="btn subtle sm" data-backup-done="no">아니요</button></div></div>` : ''}
-        <div class="btn-row"><button type="button" class="btn ${backup.asked ? 'subtle' : 'main'}" data-backup-file>전체 백업 파일 저장</button>${canSend && !iphone ? '<button type="button" class="btn subtle" data-backup-send>다른 앱으로 보내기</button>' : ''}</div>
+        <div class="btn-row"><button type="button" class="btn ${backup.asked || !brews.length ? 'subtle' : 'main'}" data-backup-file>전체 백업 파일 저장</button>${canSend && !iphone ? '<button type="button" class="btn subtle" data-backup-send>다른 앱으로 보내기</button>' : ''}</div>
         <p class="small soft">${iphone ? '공유창에서 ‘파일에 저장’을 고르면 iCloud Drive에 둘 수 있고, 카카오톡이나 메일로 다른 기기에 보낼 수도 있어요.' : '받은 파일을 드라이브나 메일로 옮기면 다른 기기에서도 읽을 수 있어요.'}</p>
         <h3>백업 읽기</h3><p class="small soft">아이폰, 안드로이드, 컴퓨터 어디서든 이 홈페이지를 열고 백업 파일을 고르세요. Safari와 Bluefy도 저장 공간이 따로라서 이렇게 옮겨요.</p>
-        <label for="journal-file">백업 파일</label><input type="file" id="journal-file">
+        <label class="btn subtle file-pick" for="journal-file">백업 파일 고르기<input type="file" id="journal-file"></label>
         <p id="journal-err" class="warn" role="alert"></p>${incomingBox()}
         ${undo ? `<div class="ask"><p class="small">${esc(when(undo.at))}에 백업 내용으로 바꿨어요. 되돌리면 그 뒤에 남긴 기록은 사라져요.</p><button type="button" class="btn subtle sm" data-restore="undo">바꾸기 전으로 되돌리기</button></div>` : ''}
         <details><summary>글로 복사해서 옮기기</summary><div class="stack"><p class="small soft">파일을 주고받기 어려울 때 써요. 상품 캡처는 빠져요.</p>
@@ -610,7 +613,7 @@
 
     function journalPage() {
       return `<header class="band plain"><div class="in"><a class="back" href="#">레시피</a><h1 tabindex="-1">추출 기록</h1>${brews.length ? '' : '<p class="soft">추출이 끝나면 물줄기와 맛이 여기에 저절로 쌓여요. 맛을 남길수록 다음 분쇄도를 더 좁혀 드려요.</p>'}
-          <div class="btn-row" style="margin-top:12px"><a class="btn subtle" href="#monthly">한 달 결산</a><a class="btn subtle" href="#duel">${duel ? '맛 대결 이어하기' : '맛 대결'}</a><a class="btn subtle" href="#grind">분쇄 가이드</a></div></div></header>
+          <div class="quick-3" style="margin-top:12px"><a class="btn subtle sm" href="#monthly">한 달 결산</a><a class="btn subtle sm" href="#duel">${duel ? '맛 대결 이어하기' : '맛 대결'}</a><a class="btn subtle sm" href="#grind">분쇄 가이드</a></div></div></header>
         <div class="in hub-grid"><div class="hub-2col"><section class="block brews">${brews.length ? `<ul>${brews.slice(0, 60).map(brewRow).join('')}</ul>` : `<p>아직 기록이 없어요.</p><div class="btn-row" style="margin-top:12px"><a class="btn main" href="#">첫 잔 내리러 가기</a></div>`}</section>
         <div class="stack">${grindMap()}
         ${xbrwBox()}
@@ -625,19 +628,21 @@
         : s.key === 'empty' ? `지금 주문해도 배송과 쉬는 기간을 더하면 ${s.lead}일 뒤부터 맛있게 마실 수 있어요.`
         : `${Math.round(s.left)}g, ${s.cups}잔이 남아 ${day(s.runsOut)}쯤 떨어져요. 새 원두가 오고 쉬는 ${s.lead}일을 미리 뺐어요.`;
       const span = Math.max(1, s.runsOut - Date.now()), at = Math.max(0, Math.min(100, (s.orderBy - Date.now()) / span * 100));
+      if (s.key === 'none') return `<section class="supply none editorial-empty"><img src="img/bean-bag.jpg" alt="스페셜티 원두 봉투와 원두" width="840" height="630"><div class="stack"><h2>${head}</h2><p>${body}</p><div class="btn-row"><button type="button" class="btn main" data-bean-form="new">원두 등록하기</button></div></div></section>`;
       return `<section class="supply ${s.key}"><h2>${head}</h2><p>${body}</p>
         ${['now', 'soon', 'ok'].includes(s.key) ? `<div class="supply-line" aria-hidden="true"><i style="left:${at}%"></i></div><p class="supply-key" aria-hidden="true"><span>오늘</span><span>${day(s.runsOut)}</span></p>` : ''}
-        ${s.key === 'none' ? '<button type="button" class="btn main" data-bean-form="new">원두 등록하기</button>' : `<p class="small soft">${s.guessed ? '하루 한 잔으로 어림했어요. 세 잔을 기록하면 실제 속도로 세요.' : `하루 평균 ${Math.round(s.perDay)}g을 쓰고 있어요.`} 맛있을 때 다 마시려면 ${s.pack}g 봉투가 알맞아요.</p>
+        <p class="small soft">${s.guessed ? '하루 한 잔으로 어림했어요. 세 잔을 기록하면 실제 속도로 세요.' : `하루 평균 ${Math.round(s.perDay)}g을 쓰고 있어요.`} 맛있을 때 다 마시려면 ${s.pack}g 봉투가 알맞아요.</p>
         <div class="btn-row">${s.key !== 'ok' ? (again ? `<a class="btn main" href="${esc(again.bean.url)}" ${ext} data-buy="${esc(again.bean.shop)}" data-buy-name="${esc(again.bean.name)}">${esc(again.bean.name)} 다시 사기</a>` : '<button type="button" class="btn main" data-goto="find">새 원두 고르기</button>') : ''}
-        <button type="button" class="btn subtle" data-bean-form="new">새 봉투 등록</button></div>`}</section>`;
+        <button type="button" class="btn subtle" data-bean-form="new">새 봉투 등록</button></div></section>`;
     }
 
     function bag(b) {
       const f = J.freshness(b, Date.now()), on = activeBean() === b, price = J.cupPrice(b);
+      const pct = b.grams ? Math.round(Math.min(100, Math.max(0, b.left / b.grams * 100))) : 0;
       const fresh = { unknown: '볶은 날을 넣으면 마시기 좋은 때를 알려 드려요', resting: `볶은 지 ${f.age}일, ${f.wait}일 더 쉬면 좋아요`, best: `볶은 지 ${f.age}일, 지금이 좋을 때예요`, late: `볶은 지 ${f.age}일, 서둘러 드세요`, faded: `볶은 지 ${f.age}일, 향이 많이 줄었을 거예요` }[f.key];
       const grinds = Object.entries(b.grinds).map(([slug, g]) => { const r = findRecipe(slug); return r ? `${esc(r.title)} ${g}` : ''; }).filter(Boolean);
-      return `<li class="bag${on ? ' on' : ''}"><div class="bag-fill" aria-hidden="true"><i style="height:${b.grams ? Math.min(100, b.left / b.grams * 100) : 0}%"></i></div>
-        <div class="stack"><div><h3><a href="#flavor?bean=${b.id}">${esc(b.name)}</a></h3><p class="small soft">${[b.shop, b.roast, b.process].filter(Boolean).map(esc).join(', ')}</p></div>
+      return `<li class="bag${on ? ' on' : ''}"><div class="bag-fill" aria-hidden="true"><i style="height:${pct}%"></i><span>${pct}%</span></div>
+        <div class="stack"><div><h3><a href="#flavor?bean=${b.id}">${esc(b.name)}</a></h3><p class="small soft">${[b.shop, b.roast, b.process].filter(Boolean).map(esc).join(' · ')}</p></div>
         <p><strong>${Math.round(b.left)}g</strong>, ${cupsLeft(b)}잔 남음${price ? `, 한 잔 ${won(price)}` : ''}</p>
         <p class="small ${f.key === 'late' || f.key === 'faded' ? 'warn' : 'soft'}">${fresh}</p>
         ${flavorCard(b)}
@@ -758,7 +763,7 @@
       return `<section class="block stack" id="find"><h2>새 원두 찾기</h2>
         <p class="small soft">${fav ? `지금까지 ${fav.roast} ${fav.process}가 가장 잘 맞았어요(${fav.cups}잔). 그래서 먼저 골라 두었어요.` : '맛을 두 잔 넘게 남기면 잘 맞은 배전도와 가공을 먼저 골라 드려요.'}</p>
         <div><p class="pick-label">배전도</p>${seg('roast', J.ROASTS)}</div><div><p class="pick-label">가공</p>${seg('process', J.PROCESSES)}</div>
-        <a class="btn" href="${esc(naver(query))}" ${ext}>네이버에서 ‘${esc(query)}’ 찾기</a></section>`;
+        <a class="btn subtle" href="${esc(naver(query))}" ${ext}>네이버에서 ‘${esc(query)}’ 찾기</a></section>`;
     }
 
     function shopList() {
@@ -775,13 +780,13 @@
       const s = supply(), pending = read(PENDING), asks = pending && Date.now() - pending.at < 3 * J.DAY && !form;
       const sorted = [...beans].sort((a, b) => (b === activeBean()) - (a === activeBean()) || (b.left > 0) - (a.left > 0) || Date.parse(b.boughtAt) - Date.parse(a.boughtAt));
       const stock = sorted.filter(b => b.left > 0), gone = sorted.filter(b => !(b.left > 0));
-      return `<header class="band plain"><div class="in"><h1 tabindex="-1">원두</h1></div></header><div class="in hub-grid">
+      return `<header class="band plain"><div class="in"><div class="top-bar"><h1 tabindex="-1">원두</h1><a class="chip" href="#flavor">향미 노트</a></div></div></header><div class="in hub-grid">
         ${asks ? `<section class="ask"><p><strong>${esc(pending.name ? josa(pending.name, '을', '를') : pending.shop)}</strong>${pending.name ? '' : '에서 원두를'} 샀나요?</p><div class="btn-row"><button type="button" class="btn main sm" data-bought="yes">네, 봉투 등록</button><button type="button" class="btn subtle sm" data-bought="no">아니요</button></div></section>` : ''}
         ${readBox()}${supplyHero(s)}${beanForm()}
         <div class="hub-2col"><div class="stack">
           ${stock.length ? `<section><h2 class="sec">내 봉투</h2><ul class="bags">${stock.map(bag).join('')}</ul></section>` : ''}
           ${rebuy()}${finder()}
-          ${gone.length ? `<section class="block"><details><summary>다 마신 봉투 ${gone.length}개</summary><ul class="bags">${gone.map(bag).join('')}</ul></details></section>` : ''}</div>
+          ${gone.length ? `<section class="block card-details"><details><summary>다 마신 봉투 ${gone.length}개</summary><ul class="bags">${gone.map(bag).join('')}</ul></details></section>` : ''}</div>
         <section class="block"><div class="title"><h2>판매처</h2></div><input class="field" id="shop-q" type="search" placeholder="로스터리 이름 찾기" aria-label="로스터리 이름 찾기" value="${esc(shopQuery)}" style="margin-top:10px"><ul class="shop-list" id="shop-list">${shopList()}</ul>
           <label for="ship-days">주문하고 받기까지</label><select id="ship-days">${[1, 2, 3, 4, 5, 7].map(n => `<option value="${n}" ${prefs.ship === n ? 'selected' : ''}>${n}일</option>`).join('')}</select>
           <p class="small soft">결제는 각 판매처에서 해요. 가격과 재고는 판매처에서 확인해 주세요.</p></section></div></div>`;
@@ -794,13 +799,12 @@
       const name = x => `${x.grade ? `[${x.grade}] ` : ''}${esc(x.name)}, ${cupsLeft(x)}잔 남음`;
       const head = pickable && (stock.length > 1 || (stock.length && !b))
         ? `<select data-bean-pick aria-label="쓸 원두 고르기">${b ? '' : '<option value="">쓸 원두 고르기</option>'}${stock.map(x => `<option value="${esc(x.id)}" ${x === b ? 'selected' : ''}>${name(x)}</option>`).join('')}</select>`
-        : b ? `<a class="bean-name" href="#flavor?bean=${b.id}"><strong>${name(b)}</strong></a>` : `<a class="link" href="#beans">${stock.length ? '쓸 원두 고르기' : '원두 등록하고 노트 보기'}</a>`;
+        : b ? `<a class="bean-name" href="#flavor?bean=${b.id}"><strong>${name(b)}</strong></a>` : `<a class="bean-empty-link" href="#beans"><strong>${stock.length ? '쓸 원두 고르기' : '원두 등록하고 노트 보기'}</strong><span class="bean-pill">등록 ›</span></a>`;
       const notes = notesOf(b), picked = pickLink && b && b.pick && b.pick.slug !== r.slug && findRecipe(b.pick.slug);
-      return `<div class="bean-bar">${head}
+      return `<div class="bean-bar"><div class="bean-bar-top">${head}${b ? `<a class="bean-pill" href="#flavor?bean=${b.id}">향미 보기</a>` : ''}</div>
         ${notes.length ? `<a class="bean-notes" href="#flavor?bean=${b.id}" aria-label="향미 노트 자세히 보기"><ul class="notes">${notes.map(n => `<li>${dot(n.family)}${esc(n.word)}</li>`).join('')}</ul></a>`
-          : b ? `<a class="link small" href="#beans?read=${b.id}">아직 노트가 없어요. 상품 정보 읽기</a>` : ''}
-        ${b ? `<a class="link small" href="#flavor?bean=${b.id}">설명과 향미 보기</a>` : ''}
-        <a class="bean-grind" href="#grind?recipe=${esc(r.slug)}"><span>분쇄도</span><strong>${g}</strong><span>약 ${root.BrewGrind.toMicron(g)}µm</span><span class="link">바꾸기</span></a>
+          : b ? `<a class="bean-sub-link small soft" href="#beans?read=${b.id}">아직 노트가 없어요 · 상품 정보 읽기 ›</a>` : ''}
+        <a class="bean-grind" href="#grind?recipe=${esc(r.slug)}"><span class="small soft">분쇄도</span><strong>${g}</strong><span class="small soft">약 ${root.BrewGrind.toMicron(g)}µm</span><span class="bean-pill">바꾸기</span></a>
         ${tunedNote(r)}
         ${picked ? `<p class="small">이 원두에 고른 레시피는 <a class="link" href="#${esc(picked.slug)}">${esc(picked.title)}</a>예요.</p>` : ''}</div>`;
     }
