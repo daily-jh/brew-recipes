@@ -477,6 +477,7 @@
           <div class="block stack">
             ${state(baseRecipe) === 'none' ? '' : stateLabel(baseRecipe)}
             ${action(baseRecipe)}
+            ${linked(baseRecipe) ? screens.xbrwOpen(baseRecipe, isCustom(baseRecipe) ? baseRecipe.shareUrl : links[baseRecipe.slug].url) : ''}
             ${(baseRecipe.notes || []).map(n => `<p class="note">${esc(n)}</p>`).join('')}
           </div>
         </div>

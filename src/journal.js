@@ -390,6 +390,38 @@
     ...(data.extras ? { savedAt: data.at, recipes: data.extras.recipes, links: data.extras.links, brewed: data.extras.brewed, versions: data.extras.versions, settings: data.extras.settings } : {}),
   });
 
+  // ---- XBRW++ 와 주고받기. 형식은 그 앱의 docs/url-scheme.md 와 brewExport.ts(version 1)를 따른다 ----
+  const fold = s => String(s || '').toLowerCase().replace(/[\s·,()]+/g, '');
+  function xbrwLink(r, shareUrl, bean) {
+    const share = root.Brew.officialUrl(shareUrl);
+    if (!share) return '';
+    const q = [['v', '1'], ['source', 'brew-recipes'], ['share', share], ['recipe.name', text(r.title, 100)]], add = (k, v) => { if (v) q.push([k, v]); };
+    if (bean) { add('bean.name', bean.name); add('bean.roaster', bean.shop); add('bean.roastingDate', bean.roastedOn); add('bean.roast', bean.roast); add('bean.processing', bean.process); if (bean.about) { add('bean.origin', bean.about.origin); add('bean.aromatics', bean.about.notes); } }
+    return `xbrw://import?${q.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`;
+  }
+  function fromXbrw(raw, { recipes, slug, bean }) {
+    let input;
+    try { input = JSON.parse(String(raw).trim()); } catch { throw new Error('파일을 읽지 못했어요. XBRW++에서 내보낸 JSON 파일인지 확인해 주세요.'); }
+    const x = input && input.brew;
+    if (!x || typeof x !== 'object' || !x.id || !Number.isFinite(x.startedAt) || !(x.startedAt > 0 && x.startedAt < 8e15)) throw new Error('XBRW++ 추출 기록이 아니에요. 추출 화면에서 데이터로 내보낸 파일을 골라 주세요.');
+    if (input.version !== 1) throw new Error('XBRW++의 새 형식이라 아직 읽지 못해요.');
+    if (x.beverageKind === 'tea') throw new Error('차를 우린 기록은 커피 기록에 넣지 않아요.');
+    const samples = (Array.isArray(input.samples) ? input.samples : []).filter(p => p && Number.isFinite(p.at) && p.at >= 0).sort((a, b) => a.at - b.at), poured = num(x.waterTotal, 0, 2000);
+    if (!poured) throw new Error('물이 나오지 않은 기록이라 넣지 않았어요.');
+    const r = recipes.find(v => v.slug === slug) || recipes.find(v => [v.title, v.config.theName].some(n => fold(n) && fold(n) === fold(x.recipeName)));
+    const dose = num(x.dose, 1, 40) || (r ? r.config.dose : 0), ratio = num(x.ratio, 1, 40), grind = x.grinderUsed === false ? 0 : num(x.grindSize, 1, 80) || (r && x.grindSize === undefined ? r.config.grinderSize : 0);
+    // 200점 안쪽으로 솎는다. 초 단위로 고쳐 우리 기록과 같은 모양으로 둔다.
+    const gap = Math.max(2, Math.ceil((samples.length ? samples.at(-1).at / 1000 : 0) / 190)), trace = [], one = v => Number.isFinite(v) ? Math.round(Math.max(0, v) * 10) / 10 : null;
+    for (const p of samples) { const s = Math.round(p.at / 1000); if (!trace.length || s >= trace.at(-1)[0] + gap) trace.push([s, one(p.water), one(p.cup)]); }
+    const end = Number.isFinite(x.endedAt) ? Math.round((x.endedAt - x.startedAt) / 1000) : 0;
+    return makeBrew({
+      id: `xbrw-${text(x.id, 35)}`, at: new Date(x.startedAt).toISOString(), slug: r ? r.slug : 'xbrw', title: r ? r.title : text(x.recipeName, 80) || 'XBRW++ 추출', tone: r ? r.tone : '',
+      beanId: bean ? bean.id : '', beanName: bean ? bean.name : '', dose, grind, water: Math.round(ratio && dose ? ratio * dose : r ? r.water : poured), cup: num(x.cupTotal, 0, 2000) || null, seconds: end,
+      planned: 0, // 그 앱의 끝은 우리 계획 시간과 재는 법이 달라 완성 시각 계산에 넣지 않는다
+      status: { done: 'done', endedOnMachine: 'done', cancelled: 'stopped', failed: 'stopped' }[x.outcome] || 'lost', taste: null, trace: trace.length ? trace : null,
+    });
+  }
+
   // 파일에서 온 레시피. 숫자는 고치지 않고, 화면이나 머신이 다룰 수 없는 값이 있으면 통째로 버린다.
   const SLUG = /^[\w가-힣-]{1,80}$/;
   function makeRecipe(r) {
@@ -456,7 +488,7 @@
 
   root.BrewJournal = {
     DAY, ROASTS, PROCESSES, TASTES, STRENGTHS, tasteLabel, restDays, freshness, pace, supply, cupPrice, rank, favorite, nextGrind, nextStep, shiftRatio, withSet, addVersion, mergeVersions,
-    overhead, startFor, trim, makeBean, makeBrew, makeDuel, makeRecipe, exportText, merge, mergeExtras, backupDue,
+    overhead, startFor, trim, makeBean, makeBrew, makeDuel, makeRecipe, xbrwLink, fromXbrw, exportText, merge, mergeExtras, backupDue,
     fit, makeAbout, bagPrompt, parseBag, measure, diagnose, monthOf, month, recommend, standings,
   };
 })(globalThis);

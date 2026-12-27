@@ -375,6 +375,35 @@
       } catch (e) { comm.busy = ''; comm.fail = `가져오지 못했어요. ${e.message}`; if (ctx.route().name === 'community') { render(); scrollTo(0, 0); } }
     }
 
+    // ---- XBRW++ 와 주고받기 ----
+    let xbrwPick = { bean: null, slug: '' };
+    function xbrwOpen(r, shareUrl) {
+      const href = J.xbrwLink(r, shareUrl, activeBean());
+      return href ? `<a class="btn subtle" href="${esc(href)}" data-xbrw-open>XBRW++로 열기</a><p class="small soft">XBRW++ 앱이 있을 때 열려요. xBloom에 올라간 처음 값으로 열리고, 머신은 한 번에 한 앱에만 연결돼요.</p>` : '';
+    }
+    function xbrwBox() {
+      const now = xbrwPick.bean === null ? (activeBean() || {}).id || '' : xbrwPick.bean;
+      return `<section class="block" id="xbrw"><details><summary>XBRW++ 기록 가져오기</summary><div class="stack"><p class="small soft">XBRW++에서 추출 기록을 데이터(JSON)로 내보내 파일 앱에 저장한 뒤 여기에서 골라 주세요. 고른 원두의 남은 양도 그만큼 줄어요.</p>
+        <label for="xbrw-bean">어떤 원두였나요?</label><select id="xbrw-bean"><option value="">원두 고르지 않음</option>${beans.map(b => `<option value="${esc(b.id)}" ${b.id === now ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select>
+        <label for="xbrw-recipe">어떤 레시피였나요?</label><select id="xbrw-recipe"><option value="">이름이 같은 레시피</option>${ctx.recipes().map(r => `<option value="${esc(r.slug)}" ${r.slug === xbrwPick.slug ? 'selected' : ''}>${esc(r.title)}</option>`).join('')}</select>
+        <label for="xbrw-file">XBRW++ 파일</label><input type="file" id="xbrw-file" multiple><p id="xbrw-err" class="warn" role="alert"></p></div></details></section>`;
+    }
+    async function takeXbrw(files) {
+      const bean = beanOf(document.getElementById('xbrw-bean').value), slug = document.getElementById('xbrw-recipe').value, errors = [];
+      let added = 0, known = 0, first = '';
+      for (const f of files) {
+        try {
+          const brew = J.fromXbrw(await f.text(), { recipes: ctx.recipes(), slug, bean });
+          if (brews.some(x => x.id === brew.id)) { known++; continue; }
+          brews = [brew, ...brews].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)); added++; first = first || brew.id;
+          if (bean) beans = beans.map(b => b.id === bean.id ? { ...b, left: Math.max(0, Math.round((b.left - brew.dose) * 10) / 10) } : b);
+        } catch (e) { errors.push(files.length > 1 ? `${f.name}: ${e.message}` : e.message); }
+      }
+      if (added) { save(); openBrew = first; render(); }
+      notify(added ? `${added}잔을 가져왔어요. 맛을 남겨 보세요` : known ? '이미 가져온 기록이에요' : '가져온 기록이 없어요');
+      if (errors.length) { const err = document.getElementById('xbrw-err'); if (err) { err.textContent = errors.join(' '); err.closest('details').open = true; } }
+    }
+
     // ---- 보관과 되돌리기 ----
     const backupText = () => J.exportText({ beans, brews, duels, at: nowIso(), extras: { ...ctx.extras(), versions, settings: { ...ctx.extras().settings, ship: prefs.ship, active: prefs.active } } });
     function backupBox() {
@@ -415,6 +444,7 @@
           <div class="btn-row" style="margin-top:12px"><a class="btn subtle" href="#monthly">한 달 결산</a><a class="btn subtle" href="#duel">${duel ? '맛 대결 이어하기' : '맛 대결'}</a></div></div></header>
         <div class="in hub-grid"><div class="hub-2col"><section class="block brews">${brews.length ? `<ul>${brews.slice(0, 60).map(brewRow).join('')}</ul>` : `<p>아직 기록이 없어요.</p><div class="btn-row" style="margin-top:12px"><a class="btn main" href="#">첫 잔 내리러 가기</a></div>`}</section>
         <div class="stack">${grindMap()}
+        ${xbrwBox()}
         ${backupBox()}</div></div></div>`;
     }
 
@@ -666,6 +696,7 @@
       }
       if ((b = hit('[data-comm-take]'))) { await takeShared(Number(b.dataset.commTake)); return true; }
       if (hit('[data-comm-retry]')) { openCommunity(); render(); return true; }
+      if (hit('[data-xbrw-open]')) { if (running() || ble.getState().schedule) { e.preventDefault(); notify('추출이나 예약이 끝난 뒤에 열어 주세요'); } return true; }
       if (hit('[data-backup-icloud]')) {
         // 앱을 떠나면 머신 연결이 끊길 수 있다. 내리는 중이거나 예약이 걸려 있으면 열지 않는다.
         if (running() || ble.getState().schedule) { e.preventDefault(); notify('추출이나 예약이 끝난 뒤에 보관해 주세요'); return true; }
@@ -748,6 +779,9 @@
       if (e.target.id === 'shop-q') { shopQuery = e.target.value; document.getElementById('shop-list').innerHTML = shopList(); }
     }
     function change(e) {
+      if (e.target.id === 'xbrw-bean') { xbrwPick = { ...xbrwPick, bean: e.target.value }; return true; }
+      if (e.target.id === 'xbrw-recipe') { xbrwPick = { ...xbrwPick, slug: e.target.value }; return true; }
+      if (e.target.id === 'xbrw-file') { const files = [...e.target.files]; e.target.value = ''; if (files.length) takeXbrw(files); return true; }
       if (e.target.id === 'journal-file') { const f = e.target.files[0]; if (f) f.text().then(restore, () => notify('파일을 읽지 못했어요')); return true; }
       if (e.target.id === 'ship-days') { setPrefs({ ship: Number(e.target.value) }); render(); return true; } return false;
     }
@@ -770,7 +804,7 @@
     return {
       pages: { live: livePage, journal: journalPage, beans: beansPage, duel: duelPage, monthly: monthPage, community: communityPage }, enter, after: () => { if (live && ctx.route().name === 'live') { const v = live.tracker.view(time()); if (v.status === 'running') paint(); else L.fill(document.querySelector('#live .server'), v.peak, live.recipe); } },
       click, submit, input, change, begin, running, stopped: () => { if (running()) { live.tracker.finish('stopped', Date.now()); end(); } },
-      askText, tuned, tunedNote, versionBox, tryTaste, beanLine, todos, recent, overhead: () => J.overhead(brews),
+      askText, tuned, tunedNote, versionBox, tryTaste, xbrwOpen, beanLine, todos, recent, overhead: () => J.overhead(brews),
     };
   }
   root.BrewScreens = { create };
