@@ -174,6 +174,13 @@ test('보관 파일은 가져온 레시피와 원두 정보까지 그대로 되�
   assert.equal(out.links['5876'].verified, true); assert.equal(out.brewed['5876'], 'q'); assert.equal(out.settings.ship, 2);
 });
 
+test('원두 없이 정한 분쇄도도 되돌리고, 모르는 레시피와 이상한 값은 뺀다', () => {
+  const raw = JSON.stringify({ grinds: { 5876: 57, 없음: 50, constructor: 40 } }), cores = [{ slug: '5876' }];
+  assert.deepEqual(J.mergeExtras(none, raw, cores).grinds, { 5876: 57 });
+  for (const bad of [0, 81, 5.5, '57', null]) assert.deepEqual(J.mergeExtras(none, JSON.stringify({ grinds: { 5876: bad } }), cores).grinds, {});
+  assert.deepEqual(J.mergeExtras(none, '{}', cores).grinds, {});
+});
+
 test('되돌려도 이미 있는 레시피와 링크는 바꾸지 않는다', () => {
   const mine = custom({ title: '내 것' }), links = { 5876: { url: 'https://share-h5.xbloom.com/?id=mine' } };
   const raw = JSON.stringify({ recipes: [custom(), custom({ slug: '5876' })], links: { 5876: { url: 'https://share-h5.xbloom.com/?id=other' } } });

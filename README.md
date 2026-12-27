@@ -12,6 +12,7 @@
 - **주요 경로**:
   - `#` — 오늘 챙길 것(추천, 맛 평가, 원두 주문), 검색, 상태 요약, 고른 레시피와 물줄기 비교, 레시피 목록, 최근 기록
   - `#live` — 실시간 추출. 머신 저울 값으로 컵이 차고 계획과 실제 물줄기를 겹쳐 그린다. 끝나면 맛을 묻고 다음 분쇄도를 고른다. 머신 없이 12배속 연습 재생도 된다
+  - `#grind` — 분쇄 가이드. 단계(1~80)와 µm, 다른 그라인더 눈금을 `src/grind.js`로 서로 바꾸고, 고른 분쇄도를 지금 쓰는 원두(없으면 레시피, `brew-grinds`)에 저장한다. 환산은 어림값이다
   - `#journal` — 추출 기록, 분쇄도 맛 지도, 기록 보관(iCloud 단축어, 파일)과 되돌리기
   - `#<slug>` — 레시피 상세(용량 스케일러 `×0.75 / ×1.0 / ×1.25`, BLE 바로 추출, 예약 이동, AI 맛 조정, 2종 비교, 추출 확인)
   - `#ai` — AI 스튜디오(원두→Claude/ChatGPT/Gemini 프롬프트 원클릭 연동, xBloom 공유 링크·AI JSON 즉시 가져오기, 맛 피드백 즉시 미세조정)
@@ -48,7 +49,7 @@
 
 `#journal`의 ‘iCloud에 보관하기’는 보관할 글을 복사한 뒤 `shortcuts://run-shortcut?name=브루 보관&input=clipboard` 링크로 아이폰 단축어를 연다. 단축어는 사용자가 한 번 만든다(클립보드 가져오기 → 이름 설정 → 파일 저장). 단축어가 없으면 ‘파일로 저장’이 공유 시트를 연다. 페이지는 저장이 됐는지 알 수 없어서 사용자에게 묻고, ‘네’라고 할 때만 보관한 날을 적는다.
 
-- 담는 것: 원두, 추출 기록, 맛 대결, 가져온 레시피, 앱 링크, 추출 확인, 설정. **로그인 토큰(`brew-xbloom-session`)은 담지 않는다.**
+- 담는 것: 원두, 추출 기록, 맛 대결, 가져온 레시피, 앱 링크, 추출 확인, 분쇄 가이드에서 정한 분쇄도, 설정. **로그인 토큰(`brew-xbloom-session`)은 담지 않는다.**
 - 상품 캡처(`shots.js`, IndexedDB)는 크기가 커서 담지 않는다.
 - 되돌리기는 없는 것만 더한다(`merge`, `mergeExtras`). 설정은 비어 있는 브라우저에서만 옮긴다. 형식이 맞지 않는 레시피는 빼고 몇 개인지 알린다.
 - 일주일 넘게 보관하지 않았고 새 기록이 있으면 첫 화면에서 알린다.
@@ -74,4 +75,4 @@ python3 src/fonts/subset.py <PretendardVariable.woff2>
 
 `brew-links`(예전 값, 읽기만 함), `brew-links-v2`(링크와 검증 상태), `brew-extracted`(머신 추출 확인), `brew-last`(마지막으로 고른 레시피), `brew-skin-v2`(디자인 스킨), `brew-kiosk-pins`(거치 빠른 추출 3슬롯), `brew-ble-log`(BLE 실행 기록), `brew-custom-recipes`(가져온 계정·공유·AI 레시피), `brew-xbloom-session`(로그인 유지 세션 토큰), `brew-schedule`(걸어 둔 예약의 시각과 이름, 새로고침으로 풀렸는지 알리는 용도).
 
-기록과 원두: `brew-beans`(봉투), `brew-journal`(추출 기록 300잔, 물줄기는 최근 40잔), `brew-bean-prefs`(쓰는 원두, 배송일), `brew-pending-buy`(다녀온 판매처), `brew-reading`(레시피를 고르는 중인 원두), `brew-duel`·`brew-duels`(진행 중인 맛 대결과 전적), `brew-live`(내리는 중인 잔. 화면이 꺼지면 ‘끝 확인 못 함’으로 남긴다). `brew-backup`(마지막으로 보관한 때). 모두 이 브라우저에만 있다.
+기록과 원두: `brew-beans`(봉투), `brew-journal`(추출 기록 300잔, 물줄기는 최근 40잔), `brew-bean-prefs`(쓰는 원두, 배송일), `brew-pending-buy`(다녀온 판매처), `brew-reading`(레시피를 고르는 중인 원두), `brew-duel`·`brew-duels`(진행 중인 맛 대결과 전적), `brew-live`(내리는 중인 잔. 화면이 꺼지면 ‘끝 확인 못 함’으로 남긴다). `brew-grinds`(원두 없이 정한 분쇄도), `brew-backup`(마지막으로 보관한 때). 모두 이 브라우저에만 있다.
