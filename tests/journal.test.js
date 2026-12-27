@@ -262,6 +262,25 @@ test('버전을 합칠 때 있던 것과 기본은 그대로 두고 없는 값�
   assert.equal(out.s.def, 2); assert.deepEqual(out.s.list.map(x => [x.n, x.grind]), [[2, 57], [3, 54]]); assert.equal(out.t.def, 2); assert.deepEqual(Object.keys(out), ['s', 't']);
 });
 
+const share = 'https://share-h5.xbloom.com/?id=ab%2Bc%3D%3D';
+test('XBRW++ 링크는 공유 주소를 한 번 더 감싸고 공식 주소가 아니면 만들지 않는다', () => {
+  const href = J.xbrwLink({ title: '김승백 · 5876' }, share, { name: '케냐 & 피베리', shop: '', roast: '라이트', process: '워시드', about: null }), q = new URL(href).searchParams;
+  assert.ok(href.startsWith('xbrw://import?v=1&')); assert.equal(q.get('share'), share); assert.equal(q.get('bean.name'), '케냐 & 피베리'); assert.equal(q.has('bean.roaster'), false); assert.ok(!href.includes('+'));
+  assert.equal(J.xbrwLink({ title: 'x' }, 'javascript:alert(1)'), '');
+});
+
+test('XBRW++ 기록 파일을 한 잔으로 바꾼다', () => {
+  const samples = Array.from({ length: 900 }, (_, i) => ({ at: i * 1000, water: Math.min(240, i * 2), cup: Math.min(220, i), pour: 1 }));
+  const x = o => ({ id: 'abc', recipeUuid: 'u', recipeName: 'via hot  sweet', startedAt: NOW, endedAt: NOW + 180000, outcome: 'done', waterTotal: 238.4, cupTotal: 221, dose: 15, ratio: 16, grindSize: 58, rating: 5, ...o });
+  const recipes = [{ slug: 'via', title: 'VIA HOT · Sweet', tone: 'roast', water: 240, config: { theName: 'V', dose: 15, grinderSize: 60 } }], bean = { id: 'a', name: '원두' };
+  const b = J.fromXbrw(JSON.stringify({ version: 1, brew: x(), samples }), { recipes, slug: '', bean });
+  assert.deepEqual([b.id, b.slug, b.beanId, b.dose, b.grind, b.water, b.cup, b.seconds, b.status, b.taste], ['xbrw-abc', 'via', 'a', 15, 58, 240, 221, 180, 'done', null]);
+  assert.ok(b.trace.length <= 200 && b.trace.at(-1)[0] > 880, '끝까지 남는다'); assert.deepEqual(b.trace[1], [5, 10, 5]);
+  const bare = J.fromXbrw(JSON.stringify({ version: 1, brew: x({ recipeName: '<b>', outcome: 'cancelled', dose: undefined, ratio: undefined }) }), { recipes, slug: '', bean: null });
+  assert.deepEqual([bare.slug, bare.status, bare.water, bare.trace], ['xbrw', 'stopped', 238, null]);
+  for (const [raw, why] of [['x', /읽지/], ['{}', /아니에요/], [JSON.stringify({ version: 2, brew: x() }), /새 형식/], [JSON.stringify({ version: 1, brew: x({ waterTotal: 0 }) }), /물이/], [JSON.stringify({ version: 1, brew: x({ beverageKind: 'tea' }) }), /차를/]]) assert.throws(() => J.fromXbrw(raw, { recipes, slug: '', bean: null }), why);
+});
+
 test('백업을 열어 보면 만든 때와 개수를 알려 주고, 다른 파일은 받지 않는다', () => {
   const extras = { recipes: [custom()], links: {}, brewed: {}, settings: {} }, shots = [{ id: 's1', beanId: 'b', at: 1, url: 'x' }];
   const info = J.readBackup(J.exportText({ beans: [], brews: [brew({ at: iso(1) })], duels: [], at: iso(0), extras, shots }));
