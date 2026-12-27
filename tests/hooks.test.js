@@ -1,7 +1,7 @@
 // 디자인을 바꾸다 누름에 쓰는 속성이나 id가 빠지면 알려 준다.  사용법: node --test tests/
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), path = require('path');
 const read = f => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8');
-const js = ['app.js', 'screens.js', 'live.js'].map(read).join('\n'), all = js + read('index.html') + read('account.js') + read('schedule-link.js');
+const js = ['app.js', 'screens.js', 'live.js', 'machine.js'].map(read).join('\n'), all = js + read('index.html') + read('account.js') + read('schedule-link.js');
 const found = (re, text) => [...new Set([...text.matchAll(re)].map(m => m[1]))];
 
 test('코드가 찾는 data 속성이 화면 어딘가에 있다', () => {

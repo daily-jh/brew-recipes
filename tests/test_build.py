@@ -44,6 +44,7 @@ class BuildIntegrityTest(unittest.TestCase):
             "journal.js",
             "live.js",
             "screens.js",
+            "machine.js",
             "img/oled-kiosk.jpg",
             "fonts/brew-sans.woff2",
             "xBloom_Studio_6종.zip",
