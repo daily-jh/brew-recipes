@@ -490,6 +490,33 @@
     if (name === 'schedule' && findRecipe(params.recipe)) schedSlug = params.recipe;
   }
 
+  // ---- AI에 묻기. 아이폰은 진짜 링크를 직접 눌렀을 때만 AI 앱을 연다. window.open 으로는 열리지 않는다 ----
+  const askText = kind => kind === 'bean' ? AI.buildBeanPrompt(aiBean) : screens.askText(kind);
+  function askButtons(kind) {
+    return `<p class="small soft">누르면 AI 앱이 열리고 질문이 채워져요. 비어 있으면 붙여 넣으세요. 질문은 늘 함께 복사돼요.</p>
+      <div class="btn-row">${AI.APPS.map((a, i) => `<a class="btn ${i ? 'subtle' : 'main'}" href="${a.url}" rel="noopener" data-ask-app="${a.key}" data-ask="${kind}">${a.name}</a>`).join('')}</div>
+      <div class="btn-row">${navigator.share ? `<button type="button" class="btn subtle" data-ask-share="${kind}">공유로 앱에 보내기</button>` : ''}<button type="button" class="btn subtle" data-ask-copy="${kind}">질문만 복사</button></div>`;
+  }
+  // 앱으로 넘어가기 전에 끝나야 해서 먼저 바로 끝나는 방식으로 복사한다.
+  function copyNow(text) {
+    const box = document.createElement('textarea'), was = document.activeElement;
+    box.value = text; box.readOnly = true; box.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+    (document.querySelector('dialog[open]') || document.body).append(box);
+    box.select(); box.setSelectionRange(0, text.length);
+    let done = false;
+    try { done = document.execCommand('copy'); } catch {}
+    box.remove(); if (was && was.focus) was.focus({ preventScroll: true });
+    if (done) return Promise.resolve(true);
+    return navigator.clipboard ? navigator.clipboard.writeText(text).then(() => true, () => false) : Promise.resolve(false);
+  }
+  function openAi(a) {
+    const text = askText(a.dataset.ask), { app, href, filled } = AI.askLink(a.dataset.askApp, text);
+    a.href = href;
+    // 아이폰의 새 탭은 앱으로 넘기지 않는다. 다만 추출이나 예약이 걸려 있으면 이 화면을 떠나지 않게 새 탭으로 연다.
+    a.target = BLE.detectEnvironment().isIOS && !bleState.schedule && !bleState.uploading && !screens.running() ? '' : '_blank';
+    copyNow(text).then(ok => notify(!ok ? '복사가 막혔어요. ‘질문만 복사’를 눌러 주세요' : filled ? `${app.name}에 질문을 채웠어요. 비어 있으면 붙여 넣으세요` : `질문을 복사했어요. ${app.name}에 붙여 넣으세요`));
+  }
+
   function aiStudioPage() {
     const recipes = allRecipes();
     const promptText = AI.buildBeanPrompt(aiBean);
@@ -510,7 +537,7 @@
         ${aiTab === 'create' ? `
           <div class="hub-2col">
             <section class="block stack">
-              <div class="title"><h2>내 원두로 xBloom 레시피 만들기</h2><span class="small soft">1탭 프롬프트 복사 + AI 열기</span></div>
+              <div class="title"><h2>내 원두로 xBloom 레시피 만들기</h2></div>
               <form id="ai-bean-form" class="form-grid">
                 <div><label for="ai-bean-name">원두 / 로스터리 이름</label><input class="field" id="ai-bean-name" placeholder="예: 모모스 에티오피아 게이샤" value="${esc(aiBean.bean)}"></div>
                 <div class="form-row-3">
@@ -523,13 +550,8 @@
                   <div><label for="ai-goal">원하는 컵 노트</label><input class="field" id="ai-goal" placeholder="예: 달콤하고 클린한 마무리" value="${esc(aiBean.goal)}"></div>
                 </div>
               </form>
-              <div class="btn-row">
-                <button type="button" class="btn main" data-ai-launch="${esc(AI.CLAUDE_ARTIFACT)}">Claude 아티팩트 열기 ↗</button>
-                <button type="button" class="btn subtle" data-ai-launch="https://chatgpt.com/">ChatGPT 열기 ↗</button>
-                <button type="button" class="btn subtle" data-ai-launch="https://gemini.google.com/">Gemini 열기 ↗</button>
-                <button type="button" class="btn subtle" data-copy-prompt>프롬프트 복사</button>
-              </div>
-              <p class="small soft">AI 열기 버튼을 누르면 위 원두 조건이 담긴 xBloom JSON 요청 프롬프트가 자동으로 복사됩니다. AI가 만든 답변을 복사해 <strong>공유 링크 · AI 결과 가져오기</strong> 탭에 붙여 넣으면 바로 추출할 수 있어요.</p>
+              ${askButtons('bean')}
+              <p class="small soft">받은 답을 복사해 <strong>가져오기</strong>에 붙여 넣으면 바로 추출할 수 있어요. 원두 목록까지 Claude에서 관리하려면 <a class="link" href="${esc(AI.CLAUDE_ARTIFACT)}">내 원두 레시피 페이지</a>를 여세요.</p>
             </section>
             <section class="block stack">
               <div class="title"><h2>생성된 AI 프롬프트 미리보기</h2></div>
@@ -1071,6 +1093,8 @@
     if (info && readout) readout.textContent = info;
   }
   view.addEventListener('pointerover', mark);
+  // 주소는 누르는 순간에 바로 채워야 한다. 기다리는 일이 있는 처리와 섞으면 링크가 먼저 열린다.
+  document.addEventListener('click', e => { const a = e.target.closest('[data-ask-app]'); if (a) openAi(a); });
 
   async function handleBleConnect() {
     try {
@@ -1162,19 +1186,15 @@
       render();
       return;
     }
-    const aiLaunch = e.target.closest('[data-ai-launch]');
-    if (aiLaunch) {
-      const text = AI.buildBeanPrompt(aiBean);
-      try { await navigator.clipboard.writeText(text); notify('프롬프트를 복사하고 AI 창을 열었어요'); }
-      catch { notify('AI 창을 열었어요. 아래 프롬프트를 복사해 붙여 넣어 주세요'); }
-      window.open(aiLaunch.dataset.aiLaunch, '_blank', 'noopener');
+    if (e.target.closest('[data-ask-app]')) return; // 아래의 따로 둔 처리에서 한다
+    const askShare = e.target.closest('[data-ask-share]');
+    if (askShare) {
+      try { await navigator.share({ text: askText(askShare.dataset.askShare) }); }
+      catch (err) { if (err.name !== 'AbortError') notify('보내지 못했어요. 요청을 복사해 붙여 넣어 주세요'); }
       return;
     }
-    if (e.target.closest('[data-copy-prompt]')) {
-      try { await navigator.clipboard.writeText(AI.buildBeanPrompt(aiBean)); notify('원두 레시피 프롬프트를 복사했어요'); }
-      catch { notify('미리보기 칸을 길게 눌러 복사해 주세요'); }
-      return;
-    }
+    const askCopy = e.target.closest('[data-ask-copy]');
+    if (askCopy) { notify(await copyNow(askText(askCopy.dataset.askCopy)) ? '요청을 복사했어요. AI 앱에 붙여 넣어 주세요' : '복사가 막혔어요. 요청 글을 길게 눌러 복사해 주세요'); return; }
     if (e.target.id === 'ai-paste-clip') {
       try {
         const text = await navigator.clipboard.readText();
@@ -1441,7 +1461,7 @@
 
   const screens = BrewScreens.create({
     read, write, esc, clock, notify, render, findRecipe, toneOf, total, addLog, ble, route: parseRoute, recipes: allRecipes, brew: handleBleBrew,
-    addRecipe: upsertCustomRecipes,
+    addRecipe: upsertCustomRecipes, askButtons,
     choose(slug) { last = slug; write(LAST, last); },
   });
 

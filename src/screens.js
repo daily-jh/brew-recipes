@@ -323,7 +323,7 @@
       return `<section class="block" id="bean-form-box"><form id="bean-form" class="form-grid"><h2>${isNew ? '새 봉투 등록' : '봉투 고치기'}</h2>
         ${isNew ? `<details class="scan" ${f.scan ? 'open' : ''}><summary>봉투 사진으로 채우기</summary><div class="stack">
           <p class="small soft">봉투를 찍은 뒤 AI에 사진과 요청을 함께 보내고, 받은 답을 복사해 오세요. 아이폰 사진 앱에서 봉투 글자를 길게 눌러 복사한 글도 읽어요.</p>
-          <div class="btn-row"><button type="button" class="btn subtle" data-bag-ai="https://claude.ai/new">요청 복사하고 Claude 열기</button><button type="button" class="btn subtle" data-bag-ai="https://chatgpt.com/">요청 복사하고 ChatGPT 열기</button></div>
+          ${ctx.askButtons('bag')}
           <button type="button" class="btn" data-bag-paste>복사한 답 붙여 넣기</button>
           <label for="bag-text">직접 붙여 넣기</label><textarea id="bag-text" spellcheck="false">${esc(bagText)}</textarea><button type="button" class="btn subtle" data-bag-read>이 글로 채우기</button>
           <p id="bag-err" class="small warn" role="alert"></p></div></details>` : ''}
@@ -343,6 +343,7 @@
 
     // ---- 원두에 맞는 레시피: 먼저 가진 레시피에서 어림하고, 상품 페이지는 AI가 읽은 답을 받아 고른다 ----
     const setReading = id => { reading = id; answer = null; readText = ''; write(READING, id); };
+    const askText = kind => kind === 'bag' ? J.bagPrompt() : AI.buildReadPrompt(beanOf(reading), ctx.recipes());
     const spec = r => `원두 ${r.config.dose}g, 물 ${r.water}ml, 분쇄도 ${r.config.grinderSize}, ${r.config.pourList.length}번 나눠 붓기`;
     function readBox() {
       const b = beanOf(reading);
@@ -361,8 +362,9 @@
       return `<section class="block stack" id="read-box"><h2>${r ? `${esc(b.name)}에는 ${esc(r.title)}` : `${esc(b.name)}에 맞는 레시피가 없어요`}</h2>
         <p>${why}</p>${r ? `<p class="small soft">${esc(spec(r))}</p><button type="button" class="btn" data-read-near="${esc(r.slug)}">이 레시피로 정하기</button>` : ''}
         <h3>${b.url ? '상품 페이지를 읽고 더 정확히 고르기' : '원두를 찾아보고 더 정확히 고르기'}</h3>
-        <p class="small soft">버튼을 누르면 요청이 복사되고 AI가 열려요. 붙여 넣어 보낸 뒤, 받은 답을 복사해 돌아오세요. 가진 레시피에서 고르고, 맞는 것이 없으면 새로 만들어요.${b.url ? '' : ' 원두에 상품 주소를 넣으면 그 페이지를 읽어요.'}</p>
-        <div class="btn-row"><button type="button" class="btn main" data-read-ai="https://claude.ai/new">Claude에 맡기기</button><button type="button" class="btn subtle" data-read-ai="https://chatgpt.com/">ChatGPT에 맡기기</button></div>
+        <p class="small soft">AI에 질문을 보낸 뒤, 받은 답을 복사해 돌아오세요. 가진 레시피에서 고르고, 맞는 것이 없으면 새로 만들어요.${b.url ? '' : ' 원두에 상품 주소를 넣으면 그 페이지를 읽어요.'}</p>
+        ${ctx.askButtons('read')}
+        <details><summary>질문 글 보기</summary><pre class="code-box">${esc(askText('read'))}</pre></details>
         <button type="button" class="btn" data-read-paste>복사한 답 붙여 넣기</button>
         <details ${readText ? 'open' : ''}><summary>직접 붙여 넣기</summary><div class="stack"><textarea id="read-text" aria-label="AI가 준 답" spellcheck="false">${esc(readText)}</textarea><button type="button" class="btn subtle" data-read-parse>이 답으로 고르기</button></div></details>
         <p id="read-err" class="small warn" role="alert"></p><button type="button" class="link small" data-read-close>닫기</button></section>`;
@@ -466,12 +468,6 @@
     async function click(e) {
       const hit = sel => e.target.closest(sel);
       let b;
-      if ((b = hit('[data-bag-ai]'))) {
-        const page = b.dataset.bagAi, copying = navigator.clipboard ? navigator.clipboard.writeText(J.bagPrompt()) : Promise.reject();
-        root.open(page, '_blank', 'noopener'); // 기다렸다 열면 아이폰이 새 창을 막는다
-        try { await copying; notify('요청을 복사했어요. 봉투 사진과 함께 보내 주세요'); } catch { bagText = J.bagPrompt(); document.getElementById('bag-text').value = bagText; notify('복사가 막혀 요청을 아래 칸에 넣었어요. 직접 복사해 주세요'); }
-        return true;
-      }
       if (hit('[data-bag-paste]')) {
         try { fillBag(await navigator.clipboard.readText()); } catch { document.getElementById('bag-text').focus(); document.getElementById('bag-err').textContent = '브라우저가 붙여 넣기를 막았어요. 아래 칸을 길게 눌러 붙여 넣어 주세요.'; }
         return true;
@@ -525,12 +521,6 @@
       if (hit('[data-bean-cancel]')) { form = null; render(); return true; }
       if ((b = hit('[data-bean-delete]'))) { beans = beans.filter(x => x.id !== b.dataset.beanDelete); form = null; save(); notify('봉투를 지웠어요. 추출 기록은 남아 있어요'); render(); return true; }
       if ((b = hit('[data-bean-ai]'))) { setReading(b.dataset.beanAi); render(); showRead(); return true; }
-      if ((b = hit('[data-read-ai]'))) {
-        const ask = AI.buildReadPrompt(beanOf(reading), ctx.recipes()), copying = navigator.clipboard ? navigator.clipboard.writeText(ask) : Promise.reject();
-        root.open(b.dataset.readAi, '_blank', 'noopener'); // 기다렸다 열면 아이폰이 새 창을 막는다
-        try { await copying; notify('요청을 복사했어요. AI에 붙여 넣어 보내 주세요'); } catch { readText = ask; render(); notify('복사가 막혀 요청을 아래 칸에 넣었어요. 직접 복사해 주세요'); }
-        return true;
-      }
       if (hit('[data-read-paste]')) {
         let raw; try { raw = await navigator.clipboard.readText(); } catch { document.getElementById('read-text').closest('details').open = true; document.getElementById('read-text').focus(); document.getElementById('read-err').textContent = '브라우저가 붙여 넣기를 막았어요. 위 칸을 길게 눌러 붙여 넣어 주세요.'; return true; }
         takeAnswer(raw); return true;
@@ -601,7 +591,7 @@
     return {
       pages: { live: livePage, journal: journalPage, beans: beansPage, duel: duelPage, monthly: monthPage }, enter, after: () => { if (live && ctx.route().name === 'live') { const v = live.tracker.view(time()); if (v.status === 'running') paint(); else L.fill(document.querySelector('#live .server'), v.peak, live.recipe); } },
       click, submit, input, change, begin, running, stopped: () => { if (running()) { live.tracker.finish('stopped', Date.now()); end(); } },
-      tuned, tunedNote, beanLine, todos, recent, overhead: () => J.overhead(brews),
+      askText, tuned, tunedNote, beanLine, todos, recent, overhead: () => J.overhead(brews),
     };
   }
   root.BrewScreens = { create };
