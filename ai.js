@@ -265,55 +265,21 @@
     };
   }
 
-  // 맛 피드백 기반 즉시 미세조정 (Barista Dial-in)
+  // 신맛, 쓴맛, 농도는 journal.js의 nextStep이 한 가지씩 바꾼다. 여기서는 온도를 바꾸는 단맛 강화만 만든다.
   const TASTES = [
-    { key: 'sour', label: '너무 시다 · 과소추출', summary: '분쇄도 -3, 온도 +2°C, 블룸 +5초' },
-    { key: 'bitter', label: '쓰고 떫다 · 과다추출', summary: '분쇄도 +3, 온도 -2°C, 유속 -0.3' },
-    { key: 'weak', label: '연하고 밍밍하다', summary: '원두 +1g, 분쇄도 -2' },
-    { key: 'strong', label: '진하고 무겁다', summary: '분쇄도 +2, 마지막 푸어 +15ml' },
+    { key: 'sour', label: '너무 시다 · 과소추출', summary: '분쇄도를 더 가늘게' },
+    { key: 'bitter', label: '쓰고 떫다 · 과다추출', summary: '분쇄도를 더 굵게' },
+    { key: 'weak', label: '연하고 밍밍하다', summary: '맛은 좋은데 연할 때, 물을 줄여요' },
+    { key: 'strong', label: '진하고 무겁다', summary: '맛은 좋은데 진할 때, 물을 늘려요' },
     { key: 'sweet', label: '단맛 · 바디 강화', summary: '하강 온도 프로필, 2차 후 진동 ON' },
   ];
 
   function dialInRecipe(baseRecipe, tasteKey) {
-    const c = baseRecipe.config;
-    const pours = c.pourList.map(p => ({ ...p }));
-    let dose = c.dose;
-    let grinderSize = c.grinderSize;
-    let reason = '';
-    let suffix = '';
-
-    if (tasteKey === 'sour') {
-      grinderSize = Math.max(1, grinderSize - 3);
-      for (const p of pours) if (p.temperature > 0) p.temperature = Math.max(p.temperature, Math.min(95, p.temperature + 2));
-      pours[0].pausing = Math.max(pours[0].pausing, Math.min(60, pours[0].pausing + 5));
-      reason = '과소추출(산미 과다)을 줄이기 위해 분쇄도를 3단계 가늘게, 추출 온도를 2°C 높이고 블룸 휴지를 5초 늘렸어요.';
-      suffix = '산미 완화';
-    } else if (tasteKey === 'bitter') {
-      grinderSize = Math.min(80, grinderSize + 3);
-      for (const p of pours) {
-        if (p.temperature > 0) p.temperature = Math.min(p.temperature, Math.max(85, p.temperature - 2));
-        p.flowRate = Math.max(3.0, Math.round((p.flowRate - 0.3) * 10) / 10);
-      }
-      reason = '과다추출(쓴맛·떫음)을 낮추기 위해 분쇄도를 3단계 굵게, 온도를 2°C 낮추고 유속은 머신 최저인 3.0 안에서 줄였어요.';
-      suffix = '쓴맛 완화';
-    } else if (tasteKey === 'weak') {
-      dose = Math.min(22, Math.round((dose + 1) * 10) / 10);
-      grinderSize = Math.max(1, grinderSize - 2);
-      reason = '농도와 질감을 높이기 위해 원두를 1g 늘리고 분쇄도를 2단계 가늘게 조정했어요.';
-      suffix = '농도 강화';
-    } else if (tasteKey === 'strong') {
-      grinderSize = Math.min(80, grinderSize + 2);
-      pours[pours.length - 1].volume += 15;
-      reason = '무거운 농도를 깔끔하게 풀기 위해 분쇄도를 2단계 굵게 하고 마지막 푸어 물량을 15ml 더했어요.';
-      suffix = '깔끔 조정';
-    } else {
-      pours.forEach((p, i) => {
-        if (p.temperature > 0) p.temperature = Math.max(88, 93 - i);
-      });
-      if (pours[1]) pours[1].isEnableVibrationAfter = 1;
-      reason = '단맛과 라운드한 바디를 끌어내기 위해 93°C에서 점진 하강하는 온도 프로필과 2차 푸어 후 진동을 적용했어요.';
-      suffix = '단맛 강화';
-    }
+    if (tasteKey !== 'sweet') throw new Error('단맛 강화만 새 레시피로 만들어요.');
+    const c = baseRecipe.config, dose = c.dose, grinderSize = c.grinderSize, suffix = '단맛 강화';
+    const pours = c.pourList.map((p, i) => ({ ...p, temperature: p.temperature > 0 ? Math.max(88, 93 - i) : p.temperature }));
+    if (pours[1]) pours[1].isEnableVibrationAfter = 1;
+    const reason = '단맛과 라운드한 바디를 끌어내기 위해 93°C에서 점진 하강하는 온도 프로필과 2차 푸어 후 진동을 적용했어요.';
 
     const water = pours.reduce((sum, p) => sum + p.volume, 0);
     const title = `${baseRecipe.title} (${suffix})`;
