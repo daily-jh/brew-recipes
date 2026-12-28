@@ -10,6 +10,8 @@ const {
   createController,
   buildRecipeFrames,
   buildHotWaterFrames,
+  buildSlotFrame,
+  isCustomFirmware,
   parseTelemetry,
   detectEnvironment,
   buildBluefyUrl,
@@ -280,4 +282,94 @@ test('알림 하나에 붙어 온 여러 프레임을 모두 읽는다', async (
   const t = m.c.getState().telemetry;
   assert.equal(t.weightGrams, 226.4);
   assert.equal(t.stateKey, 'no_water');
+});
+
+// ---- 머신 A·B·C에 넣기, 머신 버전 ----
+const commandOf = f => f.slice(6, 10); // 명령 두 바이트
+const SAVE = 'f62c', LEAVE = '4e9e';
+
+test('A·B·C에 넣는 바이트가 공식 앱 캡처와 같다', () => {
+  // golden.slot 은 공식 앱이 A에 저장할 때 잡은 값이다
+  assert.equal(hex(buildSlotFrame(golden.slot.config, 'A')), golden.slot.frame);
+  const [a, c] = ['A', 'C'].map(k => buildSlotFrame(golden.slot.config, k));
+  assert.deepEqual([a[10], c[10]], [0, 2]);
+  assert.throws(() => buildSlotFrame(golden.slot.config, 'D'), /A, B, C/);
+  assert.throws(() => buildSlotFrame({ ...golden.slot.config, grinderSize: 0 }, 'A'), /분쇄도/);
+  assert.throws(() => buildSlotFrame({ ...golden.slot.config, dose: 5 }, 'A'), /비율/);
+});
+
+test('추출 뒤에 더하는 물은 마지막 가운데 푸어로 붙고 표시가 켜진다', () => {
+  const plain = buildSlotFrame(golden.slot.config, 'B');
+  const more = buildSlotFrame({ ...golden.slot.config, isEnableBypassWater: 1, bypassVolume: 30, bypassTemperature: 80 }, 'B');
+  assert.deepEqual([plain[11], more[11]], [0x12, 0x13]);
+  assert.equal(more[12], plain[12] + 8);
+  assert.deepEqual([...more.slice(-12, -4)], [30, 80, 0, 0, 0, 0, 0, 0]);
+});
+
+test('푸어가 하나뿐인 레시피도 추출하고 넣을 수 있다', () => {
+  const one = { ...golden.slot.config, dose: 15, pourList: [{ ...golden.slot.config.pourList[0], volume: 120 }] };
+  assert.equal(buildRecipeFrames(one).meta.totalWater, 120);
+  assert.equal(buildSlotFrame(one, 'A')[12], 8);
+});
+
+test('A·B·C에 넣을 때 추출을 시작하는 명령은 나가지 않는다', async () => {
+  const m = rig({ states: { 0xF6: 0x25 } });
+  await m.c.connect();
+  m.sent.length = 0;
+  assert.deepEqual(await m.c.saveSlot(HOT, 'A'), { slot: 'A' });
+  assert.deepEqual(m.sent.map(commandOf), ['a41f', '561f', SAVE]);
+  assert.equal(m.commits(), 0);
+  assert.equal(m.c.getState().uploading, false);
+});
+
+test('머신이 저장 화면에 머무르면 처음 화면으로 돌려보낸다', async () => {
+  const m = rig({ states: { 0xF6: 0x43, 0x4E: 0x01 } });
+  await m.c.connect();
+  await m.c.saveSlot(HOT, 'C');
+  assert.equal(commandOf(m.sent.at(-1)), LEAVE);
+  assert.equal(m.commits(), 0);
+});
+
+test('답이 없거나, 추출 중이거나, 예약이 있으면 넣었다고 하지 않는다', async () => {
+  const quiet = rig({ states: { 0xF6: 0 } });
+  await quiet.c.connect();
+  await assert.rejects(quiet.c.saveSlot(HOT, 'A'), /답을 보내지/);
+  const busy = rig({ states: { 0x56: 0x23 } });
+  await busy.c.connect();
+  await assert.rejects(busy.c.saveSlot(HOT, 'A'), /추출 중/);
+  assert.ok(!busy.sent.some(f => commandOf(f) === SAVE));
+  const booked = rig();
+  await booked.c.connect();
+  booked.c.armSchedule({ slug: 'x', title: 'x', config: HOT, time: '08:00', repeat: 'once', targetTs: booked.clock.t + 3600000 });
+  await assert.rejects(booked.c.saveSlot(HOT, 'A'), /예약/);
+  assert.ok(booked.c.getState().schedule);
+  booked.c.stopSchedule();
+});
+
+test('물이 없다는 상태여도 A·B·C에는 넣을 수 있다', async () => {
+  const m = rig({ states: { 0x56: 0x0C, 0xF6: 0x25 } });
+  await m.c.connect();
+  await assert.doesNotReject(m.c.saveSlot(HOT, 'B'));
+});
+
+test('머신 버전을 읽고, 연결이 끊기면 지운다. 상태 값은 건드리지 않는다', async () => {
+  const info = Buffer.concat([Buffer.from('58020749101b000000c1', 'hex'), Buffer.from('J15V12.0D.530'), Buffer.from([0, 0, 0, 0])]);
+  assert.deepEqual(parseTelemetry(new Uint8Array(info)), { firmware: 'V12.0D.530' });
+  const m = rig();
+  await m.c.connect();
+  const before = m.c.getState().telemetry;
+  m.raw(info.toString('hex'));
+  assert.equal(m.c.getState().firmware, 'V12.0D.530');
+  assert.deepEqual(m.c.getState().telemetry, before);
+  m.drop();
+  assert.equal(m.c.getState().firmware, '');
+  assert.deepEqual(['V12.0D.530', 'V12.0D.535', ''].map(isCustomFirmware), [false, true, false]);
+});
+
+test('순정 머신이 모르는 값은 어떤 레시피에도 실리지 않는다', () => {
+  // 비공식 버전은 무늬와 진동 바이트의 남는 자리에 반대 방향, 반지름, 그라인더 되돌리기를 싣는다
+  for (const { config } of golden.cases.filter(c => c.config.pourList.every(p => p.volume <= 127))) {
+    const f = buildRecipeFrames(config).frames[3], n = f[10];
+    for (let i = 0; i < n; i += 8) { assert.ok(f[11 + i + 2] <= 2); assert.ok(f[11 + i + 3] <= 3); }
+  }
 });

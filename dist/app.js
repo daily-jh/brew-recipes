@@ -139,6 +139,12 @@
     return { ...r, water, ice, config: { ...r.config, dose, grandWater: Math.round((water / dose) * 10) / 10, pourList } };
   }
 
+  // 지금 화면에 보이는 값. 레시피 화면에서는 고른 배율까지 넣는다. 추출, 미리 보기, 머신에 넣기가 같은 값을 쓴다.
+  function shown(slug) {
+    const r = screens.tuned(findRecipe(slug));
+    return r && parseRoute().name === slug ? scaleRecipe(r, detailScale) : r;
+  }
+
   function linePoints(r, time, water) {
     const x = t => (t / time * 100).toFixed(2), y = v => (100 - v / water * 100).toFixed(2);
     let sum = 0;
@@ -493,6 +499,7 @@
             ${linked(baseRecipe) ? screens.xbrwOpen(baseRecipe, isCustom(baseRecipe) ? baseRecipe.shareUrl : links[baseRecipe.slug].url) : ''}
             ${(baseRecipe.notes || []).map(n => `<p class="note">${esc(n)}</p>`).join('')}
           </div>
+          ${machine.slotBox(r)}
         </div>
         ${screens.versionBox(baseRecipe)}
         <div class="block">
@@ -1124,10 +1131,10 @@
 
   // blind 는 맛 대결에서 이름 대신 쓰는 말('컵 1')이다. 이름이 화면, 알림, 실행 기록 어디에도 나오지 않게 한다.
   async function handleBleBrew(slug, blind = '') {
-    const base = screens.tuned(findRecipe(slug));
-    if (!base) return false;
+    const target = shown(slug);
+    if (!target) return false;
     if (screens.running()) { location.hash = '#live'; notify('이미 커피를 내리고 있어요'); return false; }
-    const target = parseRoute().name === slug ? scaleRecipe(base, detailScale) : base, title = blind || target.title;
+    const title = blind || target.title;
     try {
       if (!bleState.connected) await ble.connect();
       notify(`${title} 레시피를 머신으로 보내고 있어요…`);
@@ -1477,7 +1484,7 @@
   });
 
   const screens = BrewScreens.create({
-    read, write, esc, clock, notify, render, findRecipe, toneOf, total, addLog, ble, route: parseRoute, recipes: allRecipes, brew: handleBleBrew,
+    read, write, esc, clock, notify, render, findRecipe, toneOf, total, addLog, ble, route: parseRoute, recipes: allRecipes, brew: handleBleBrew, shown,
     addRecipe: upsertCustomRecipes, askButtons, copyNow,
     // 이 홈페이지가 적은 저장값의 이름. 로그인은 바꾸거나 되돌리지 않으니 뺀다.
     ownKeys: () => Object.keys(localStorage).filter(k => k.startsWith('brew-') && k !== 'brew-xbloom-session'),
@@ -1500,7 +1507,7 @@
   });
 
   const machine = BrewMachine.create({
-    read, write, esc, notify, render, ble, copyNow, route: parseRoute, running: screens.running, brews: screens.brews, beans: screens.beans, brew: handleBleBrew,
+    read, write, esc, notify, render, ble, copyNow, route: parseRoute, running: screens.running, brews: screens.brews, beans: screens.beans, brew: handleBleBrew, shown,
     current: () => (findRecipe(last) || coreRecipes[0]).slug,
     env: () => { const m = /OS (\d+[_.]\d+)/.exec(navigator.userAgent); return [BLE.detectEnvironment().isBluefy ? 'Bluefy' : '다른 브라우저', m ? `iOS ${m[1].replace('_', '.')}` : ''].filter(Boolean).join(', '); },
   });

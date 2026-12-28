@@ -94,6 +94,19 @@ test('저울 값이 없는 머신도 상태 신호로 끝난다', () => {
   assert.equal(t.view(90000).status, 'done');
 });
 
+test('저울이 잠깐 튀어도 단계와 물량이 앞서가지 않는다', () => {
+  const t = run();
+  for (let s = 0; s <= 5; s++) t.push(T(s * 4, 0), s * 1000 + 1000);
+  t.push(T(480, 900), 6500); t.push(T(22, 1), 7000);
+  assert.deepEqual([t.view(7000).phase, t.view(7000).water, t.view(7000).cup, t.view(7000).peak < 5], ['pour', 22, 1, true]);
+});
+
+test('컵을 다시 올려놓은 무게는 이어지면 받는다', () => {
+  const t = run(); t.push(T(40, 20), 1000); t.push(T(40, 0), 2000);
+  t.push(T(40, 220), 3000); assert.equal(t.view(3000).cup, 0);
+  t.push(T(40, 220), 6100); assert.equal(t.view(6100).cup, 220);
+});
+
 test('연습 재생이 계획한 물량으로 끝난다', () => {
   const t = run(); for (let s = 0; s < 120; s++) t.push(L.rehearse(pours, 15, s), s * 1000 + 1);
   assert.equal(t.view(120000).status, 'done'); assert.equal(t.view(120000).water, 140);
