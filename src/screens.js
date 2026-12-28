@@ -47,8 +47,8 @@
       write(BEANS, beans); write(BREWS, brews); write(DUELS, duels); write(VERSIONS, versions);
     }
     // 다른 탭에서 바뀌었거나 이 탭으로 돌아왔을 때 새 목록을 보여 준다. 적던 글이 있으면 화면은 그대로 둔다.
-    function catchUp() {
-      const changed = pull();
+    function catchUp(more = false) {
+      const changed = pull() || more;
       base = { beans, brews, duels, versions };
       if (changed && !form && !(document.activeElement && document.activeElement.matches('input, textarea, select'))) render();
     }
@@ -692,7 +692,7 @@
       return `<header class="band plain"><div class="in"><a class="back" href="#journal">추출 기록</a><h1 tabindex="-1">백업</h1></div></header><div class="in hub-grid"><div class="hub-2col"><div class="stack">
         <section class="block stack" id="backup"><h2>지금 저장하기</h2>
         <p>${backup.at ? `${esc(when(new Date(backup.at).toISOString()))}에 파일로 보관했어요.` : '아직 파일로 보관한 적이 없어요.'}</p>
-        <p class="small soft">지금 ${infoText({ beans: beans.length, brews: brews.length, recipes: ctx.extras().recipes.length, shots: n })}과 설정이 이 브라우저에만 있어요. xBloom 로그인은 백업에 담지 않아요.</p>
+        <p class="small soft">지금 ${infoText({ beans: beans.length, brews: brews.length, recipes: ctx.extras().recipes.length, shots: n })}과 설정이 이 브라우저에 있어요. xBloom 로그인은 백업에 담지 않아요.</p>
         ${backupAsk()}
         <div class="btn-row"><button type="button" class="btn ${backup.asked || stuck || incoming ? 'subtle' : 'main'}" data-backup-file>전체 백업 파일 저장</button>${canSend && !iphone ? '<button type="button" class="btn subtle" data-backup-send>다른 앱으로 보내기</button>' : ''}</div>
         <p class="small soft">${iphone ? '공유창에서 ‘파일에 저장’을 고르면 iCloud Drive에 둘 수 있고, 카카오톡이나 메일로 다른 기기에 보낼 수도 있어요.' : '받은 파일을 드라이브나 메일로 옮기면 다른 기기에서도 읽을 수 있어요.'}</p></section>
@@ -704,8 +704,24 @@
           <button type="button" class="btn subtle" data-journal-copy>모두 복사</button>
           <label for="journal-in">복사한 기록</label><textarea id="journal-in" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
           <button type="button" class="btn" data-journal-merge>읽기</button></div></details></section></div>
-        ${autoBox()}</div></div>`;
+        <div class="stack">${ctx.server() ? `<section class="block stack" id="server">${serverBox()}</section>` : ''}${autoBox()}</div></div></div>`;
     }
+    // ---- 서버 저장 ----
+    const SERVER = {
+      off: () => '원두, 추출 기록, 맛 대결, 내 레시피를 토스 서버에 모아요. 켠 기기끼리 같은 기록을 봐요.', wait: () => '곧 맞춰 볼게요.', busy: () => '맞추는 중이에요.', ok: at => `${esc(when(new Date(at).toISOString()))}에 맞췄어요.`,
+      away: () => '서버에 연결하지 못했어요. 이 기기에서 Tailscale이 켜져 있는지 봐 주세요. 기록은 이 브라우저에 있고, 연결되면 저절로 올라가요.',
+      login: () => '이 기기의 Tailscale 계정은 받지 않아요.', full: () => '이 브라우저의 저장 공간이 모자라 받지 못했어요.', error: () => '서버가 답하지 못했어요. 잠시 뒤 다시 맞춰 주세요.',
+    };
+    function serverBox() {
+      const s = ctx.server();
+      if (!s) return '';
+      const { state, at } = s.view(), bad = ['away', 'login', 'full', 'error'].includes(state);
+      return `<h2>서버에 저장</h2><p role="status" class="${bad ? 'warn' : ''}">${SERVER[state](at)}</p>${bad && at ? `<p class="small soft">마지막으로 ${SERVER.ok(at)}</p>` : ''}
+        ${state === 'off' ? '<button type="button" class="btn subtle" data-server="start">이 기기에서 켜기</button>'
+          : `<div class="btn-row"><button type="button" class="btn subtle" data-server="run" ${state === 'busy' ? 'disabled' : ''}>지금 맞추기</button><button type="button" class="btn subtle" data-server="stop">끄기</button></div>`}
+        <p class="small soft">내 Tailscale 기기에서만 열려요. 상품 캡처, 화면 설정, xBloom 로그인은 보내지 않아요.${state === 'off' ? ' 처음 켤 때 서버에 같은 기록이 있으면 서버 것을 써요.' : ' 꺼도 이 브라우저와 서버의 기록은 그대로 남아요.'}</p>`;
+    }
+    const serverPaint = () => { const box = document.getElementById('server'); if (box) box.innerHTML = serverBox(); };
     // 파일이나 붙여 넣은 글을 읽어 내용만 보여 준다.
     async function openBackup(text) {
       try { const raw = await B.unpack(text); incoming = { raw, info: J.readBackup(raw) }; render(); document.getElementById('incoming').scrollIntoView({ block: 'center' }); }
@@ -1074,6 +1090,11 @@
       if (hit('[data-xbrw-open]')) { if (running() || ble.getState().schedule) { e.preventDefault(); notify('추출이나 예약이 끝난 뒤에 열어 주세요'); } return true; }
       if (hit('[data-backup-icloud]')) { await sendShortcut(); return true; }
       if ((b = hit('[data-daily]'))) { const d = daily.find(x => x.day === b.dataset.daily); if (d) await openBackup(d.text); return true; }
+      if ((b = hit('[data-server]'))) {
+        const s = ctx.server(), what = b.dataset.server;
+        if (what === 'stop') { s.stop(); notify('서버 저장을 멈췄어요'); } else await (what === 'start' ? s.start() : s.run());
+        return true;
+      }
       if (hit('[data-backup-file],[data-backup-send]')) {
         const file = backupFile(), at = Date.now();
         if (canSend && (iphone || hit('[data-backup-send]'))) {
@@ -1239,7 +1260,7 @@
     return {
       pages: { live: livePage, journal: journalPage, beans: beansPage, duel: duelPage, monthly: monthPage, grind: grindPage, flavor: flavorPage, community: communityPage, backup: backupPage }, enter, after: () => { if (live && ctx.route().name === 'live') { const v = live.tracker.view(time()); if (v.status === 'running') paint(); else L.fill(document.querySelector('#live .server'), v.peak, live.recipe); } },
       click, submit, input, change, begin, running, liveTitle, stopped: () => { if (running()) { live.tracker.finish('stopped', Date.now()); end(); } },
-      askFiles, askText, tuned, versionBox, tryTaste, xbrwOpen, beanBar, backupCard, todos, recent, quickBox, brews: () => brews, beans: () => beans, overhead: () => J.overhead(brews),
+      askFiles, askText, catchUp, serverPaint, tuned, versionBox, tryTaste, xbrwOpen, beanBar, backupCard, todos, recent, quickBox, brews: () => brews, beans: () => beans, overhead: () => J.overhead(brews),
     };
   }
   root.BrewScreens = { create };

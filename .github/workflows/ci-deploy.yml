@@ -37,6 +37,9 @@ jobs:
       - name: Run Python build and ledger tests
         run: python3 -m unittest tests/test_build.py
 
+      - name: Run record store tests
+        run: python3 -m unittest discover -s server/brew-store
+
       - name: Build static site
         run: python3 build.py
 
