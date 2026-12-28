@@ -45,3 +45,9 @@ test('청소는 마지막으로 한 뒤에 간 원두만 세고, 봉투 크기�
 test('망가진 청소 값은 기본값으로 읽는다', () => {
   assert.deepEqual(M.makeCare({ grinder: 'x', scale: Date.now() * 9, months: 99 }), { grinder: 0, scale: 0, months: 3 });
 });
+
+test('머신에 넣은 기록은 형식이 맞는 것만 읽는다', () => {
+  const good = { title: '아침', grind: 58, water: 240, at: 1 };
+  assert.deepEqual(M.makeSlots({ A: good, B: { title: 3 }, D: good }), { A: good });
+  assert.deepEqual(M.makeSlots(null), {});
+});

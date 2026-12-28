@@ -25,7 +25,14 @@
     CMD_WATER_STOP: 0x119B,
     CMD_GRINDER_STOP: 0x0DB1,
     CMD_GRINDER_EXIT: 0x1F4C,
+    CMD_SAVE_SLOT: 0x2CF6, // 머신의 A·B·C에 레시피를 넣는다. 추출은 시작하지 않는다
+    CMD_BACK_TO_NORMAL: 0x9E4E, // 저장 화면에서 나온다
+    INFO: 0x49, // 머신 정보 알림. 글자로 된 머신 버전이 들어 있다
   };
+  const SLOTS = ['A', 'B', 'C'];
+  const SLOT_SAVING = 0x43, SLOT_SAVED = 0x25;
+  // bleUI 3.0 베타가 만드는 비공식 버전. 알아보기만 하고, 그 버전에서만 되는 명령은 보내지 않는다.
+  const CUSTOM_FIRMWARE = ['V12.0D.535'];
   const ARMED = 0x1F;
   const RUNNING = [0x10, 0x22, 0x23, 0x3B];
   const AFTER_START = [...RUNNING, 0x24, 0x41, 0x0C, 0x0F];
@@ -36,6 +43,12 @@
 
   const MACHINE_STATES = {
     0x01: { key: 'idle', label: '대기 중', ready: true },
+    0x02: { key: 'grinder_page', label: '머신의 분쇄 화면' },
+    0x03: { key: 'water_page', label: '머신의 온수 화면' },
+    0x06: { key: 'grinder_page', label: '머신의 분쇄 화면' },
+    0x07: { key: 'grinder_page', label: '머신의 분쇄 화면' },
+    0x08: { key: 'water_page', label: '머신의 온수 화면' },
+    0x09: { key: 'water_page', label: '머신의 온수 화면' },
     0x0A: { key: 'standby', label: '절전 대기', ready: true },
     0x0C: { key: 'no_water', label: '물 부족', issue: '물탱크에 물이 부족합니다. 물을 채워 주세요.' },
     0x0F: { key: 'no_beans', label: '원두 없음', issue: '그라인더에 원두가 감지되지 않았습니다.' },
@@ -46,8 +59,10 @@
     0x22: { key: 'starting', label: '추출 시작 중', busy: true },
     0x23: { key: 'brewing', label: '추출 진행 중', busy: true },
     0x24: { key: 'ready', label: '준비됨', ready: true },
+    0x25: { key: 'slot_saved', label: '레시피 저장됨', ready: true },
     0x3B: { key: 'brewing', label: '푸어 진행 중', busy: true },
     0x41: { key: 'complete', label: '추출 완료', done: true },
+    0x43: { key: 'slot_saving', label: '레시피 저장 중' },
   };
 
   function crc16Kermit(bytes) {
@@ -78,10 +93,10 @@
     return out;
   }
 
-  // 58 01 01 | 명령 | seq | 전체 길이(u32) | 01 + 내용 | CRC
-  function frameOf(cmd, seq, payload) {
+  // 58 01 01 | 명령 | seq | 전체 길이(u32) | 01 + 내용 | CRC. 저장 명령만 3번째 바이트가 02다.
+  function frameOf(cmd, seq, payload, kind = 0x01) {
     const len = 9 + 1 + payload.length + 2;
-    const raw = concatBytes(new Uint8Array([0x58, 0x01, 0x01, cmd, seq, len & 0xFF, (len >>> 8) & 0xFF, 0, 0, 0x01]), new Uint8Array(payload));
+    const raw = concatBytes(new Uint8Array([0x58, 0x01, kind, cmd, seq, len & 0xFF, (len >>> 8) & 0xFF, 0, 0, 0x01]), new Uint8Array(payload));
     const crc = crc16Kermit(raw);
     return concatBytes(raw, new Uint8Array([crc & 0xFF, crc >>> 8]));
   }
@@ -133,17 +148,11 @@
     });
   }
 
-  function buildRecipeFrames(config, options = {}) {
-    const grindEnabled = options.grindEnabled !== false && (config.grinderSize || 0) > 0;
+  // 푸어 순서와 분쇄도. 바로 추출과 A·B·C 저장이 같은 바이트를 쓴다.
+  function encodePours(config, grindEnabled) {
     const pours = config.pourList || [];
     if (!pours.length) throw new Error('푸어 단계가 없는 레시피는 전송할 수 없어요.');
     checkPours(pours);
-
-    const totalWater = pours.reduce((sum, p) => sum + Math.round(Number(p.volume)), 0);
-    const bypassVol = config.isEnableBypassWater === 1 ? Math.max(0, Number(config.bypassVolume) || 0) : 0;
-    // 0은 실온이다. 값이 아예 없을 때만 85°C로 본다.
-    const bypassTemp = !bypassVol ? 0 : (config.bypassTemperature ?? '') === '' ? 85 : Number(config.bypassTemperature);
-    const { wireDose, ratioTail } = wireDoseAndRatio(config.dose, totalWater);
 
     const pourBytes = [];
     const rpm = Math.max(60, Math.min(120, Math.round((Number(config.rpm) || 80) / 10) * 10));
@@ -159,8 +168,22 @@
       // RPM은 첫 푸어에만 싣는다.
       pourBytes.push(rem, ...head, (256 - pause) & 0xFF, 0x00, i || head[1] === 0 ? 0 : rpm, Math.round(Number(p.flowRate) * 10));
     });
-    if (pourBytes.length > 255) throw new Error('푸어 단계가 너무 많아 머신으로 보낼 수 없어요.');
-    const grindByte = grindEnabled ? Math.max(1, Math.min(80, Math.round(Number(config.grinderSize)))) : 0xFE;
+    const bypassVol = config.isEnableBypassWater === 1 ? Math.max(0, Number(config.bypassVolume) || 0) : 0;
+    return {
+      pourBytes, bypassVol,
+      totalWater: pours.reduce((sum, p) => sum + Math.round(Number(p.volume)), 0),
+      // 0은 실온이다. 값이 아예 없을 때만 85°C로 본다.
+      bypassTemp: !bypassVol ? 0 : (config.bypassTemperature ?? '') === '' ? 85 : Number(config.bypassTemperature),
+      grindByte: grindEnabled ? Math.max(1, Math.min(80, Math.round(Number(config.grinderSize)))) : 0xFE,
+    };
+  }
+  const TOO_LONG = '푸어 단계가 너무 많아 머신으로 보낼 수 없어요.';
+
+  function buildRecipeFrames(config, options = {}) {
+    const grindEnabled = options.grindEnabled !== false && (config.grinderSize || 0) > 0;
+    const { pourBytes, totalWater, bypassVol, bypassTemp, grindByte } = encodePours(config, grindEnabled);
+    const { wireDose, ratioTail } = wireDoseAndRatio(config.dose, totalWater);
+    if (pourBytes.length > 255) throw new Error(TOO_LONG);
 
     return {
       frames: [
@@ -172,6 +195,26 @@
       commitFrame: buildFrame(OPCODE.COMMIT),
       meta: { totalWater, wireDose, ratioTail, grindByte, grindEnabled, bypassVol, bypassTemp },
     };
+  }
+
+  // 머신의 A·B·C 한 칸에 넣는 명령. 원두량은 싣는 자리가 없고 비율만 간다.
+  function buildSlotFrame(config, slot) {
+    const at = SLOTS.indexOf(slot);
+    if (at < 0) throw new Error('머신의 A, B, C 가운데 하나를 골라 주세요.');
+    if (!(config.grinderSize > 0)) throw new Error('분쇄도가 없는 레시피는 머신에 넣을 수 없어요.');
+    const { pourBytes, totalWater, bypassVol, bypassTemp, grindByte } = encodePours(config, true);
+    const ratio = Math.round(totalWater / Number(config.dose) * 10), extra = Math.round(bypassVol);
+    if (!(ratio >= 1 && ratio <= 255)) throw new Error('머신이 받을 수 있는 비율(1:25.5)을 넘는 레시피예요.');
+    // 추출 뒤에 더하는 물은 마지막에 가운데 푸어로 붙인다. 유속 0이 그 표시다.
+    if (extra) {
+      const head = [Math.round(bypassTemp), 0x00, 0x00];
+      let rem = extra;
+      for (; rem > 127; rem -= 127) pourBytes.push(127, ...head);
+      pourBytes.push(rem, ...head, 0x00, 0x00, 0x00, 0x00);
+    }
+    if (pourBytes.length > 255) throw new Error(TOO_LONG);
+    const flags = 0x12 | (extra ? 0x01 : 0); // 0x12 는 저울을 켜고 내린다는 뜻
+    return frameOf(OPCODE.CMD_SAVE_SLOT & 0xFF, OPCODE.CMD_SAVE_SLOT >>> 8, [at, flags, pourBytes.length, ...pourBytes, grindByte, ratio], 0x02);
   }
 
   function buildHotWaterFrames(tempC, volumeMl) {
@@ -200,6 +243,10 @@
     const b = input instanceof Uint8Array ? input
       : input instanceof DataView ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
       : new Uint8Array(input || []);
+    if (b[0] === 0x58 && b[3] === OPCODE.INFO) {
+      const found = /V\d+\.\d+[A-Z]?\.\d+/.exec(String.fromCharCode(...b));
+      return found ? { firmware: found[0] } : null;
+    }
     if (b.length < 13 || b[0] !== 0x58 || b[9] !== 0xC1) return null;
     const at = new Date().toISOString();
     if (b[3] === OPCODE.STATUS_NOTIFY) {
@@ -291,6 +338,7 @@
       connected: false,
       connecting: false,
       deviceName: '',
+      firmware: '',
       telemetry: null,
       wakeActive: false,
       uploading: false,
@@ -364,6 +412,7 @@
       const parts = splitFrames(event.target.value).map(parseTelemetry).filter(Boolean);
       if (!parts.length) return;
       for (const part of parts) {
+        if (part.firmware) { state.firmware = part.firmware; continue; }
         if (part.stateCode !== undefined) seen.push(part.stateCode);
         state.telemetry = { ...EMPTY_TELEMETRY, ...state.telemetry, ...part };
       }
@@ -372,6 +421,7 @@
 
     function onDisconnect() {
       state.connected = false;
+      state.firmware = '';
       state.telemetry = null; // 끊긴 뒤의 값은 지금 상태가 아니다
       cmdChar = null;
       if (statusChar) statusChar.removeEventListener('characteristicvaluechanged', onNotify);
@@ -502,12 +552,12 @@
     async function pause(ms) {
       for (let left = ms; left > 0; left -= 100) { await sleep(100); guard(); }
     }
-    async function waitFor(codes, ms) {
+    async function waitFor(codes, ms, check = guard) {
       for (let left = ms; left > 0; left -= 100) {
         const hit = seen.find(c => codes.includes(c));
         if (hit !== undefined) return hit;
         await sleep(100);
-        guard();
+        check();
       }
       return null;
     }
@@ -558,6 +608,48 @@
     }
     const sendBrew = (config, opts) => run(() => buildRecipeFrames(config, opts));
     const sendHotWater = (tempC, volumeMl) => run(() => buildHotWaterFrames(tempC, volumeMl));
+
+    // 머신의 A·B·C에 레시피를 넣는다. 추출을 시작하는 명령은 보내지 않는다.
+    async function saveSlot(config, slot) {
+      const frame = buildSlotFrame(config, slot);
+      if (state.uploading) throw new Error('이미 레시피를 보내고 있어요.');
+      if (state.schedule) throw new Error('걸어 둔 예약이 끝나거나 취소한 뒤에 넣어 주세요.');
+      state.uploading = true;
+      state.abortRequested = false;
+      state.lastError = '';
+      emit();
+      // 물이나 원두가 없어도 저장은 할 수 있다
+      const linked = () => {
+        if (state.abortRequested) throw new Error('정지 요청으로 저장을 그만뒀어요.');
+        if (!state.connected) throw new Error('저장하는 중에 머신 연결이 끊겼어요. 머신에서 값을 확인해 주세요.');
+      };
+      try {
+        if (!state.connected && !await reconnectIfKnown()) throw new Error('먼저 xBloom Studio를 블루투스로 연결해 주세요.');
+        await writeBytes(buildFrame(OPCODE.SESSION_START, [0xB9, 0, 0, 0, 0x01, 0, 0, 0]));
+        await sleep(500);
+        await writeBytes(buildFrame(OPCODE.STATUS_QUERY));
+        await sleep(1000);
+        linked();
+        if (state.telemetry && RUNNING.includes(state.telemetry.stateCode)) throw new Error('머신이 추출 중이에요. 끝난 뒤에 넣어 주세요.');
+        seen = [];
+        await writeBytes(frame);
+        const got = await waitFor([SLOT_SAVING, SLOT_SAVED], 5000, linked);
+        if (got === null) throw new Error('머신이 저장했다는 답을 보내지 않았어요. 머신을 처음 화면으로 돌리고 다시 해 주세요.');
+        if (got !== SLOT_SAVED && await waitFor([SLOT_SAVED], 1000, linked) === null) {
+          // 한 칸만 넣으면 머신이 저장 화면에 머무를 수 있어 처음 화면으로 돌려보낸다
+          seen = [];
+          await writeBytes(buildDirectFrame(OPCODE.CMD_BACK_TO_NORMAL));
+          await waitFor([0x01, 0x41], 6000, linked);
+        }
+        return { slot };
+      } catch (err) {
+        state.lastError = (err && err.message) || '머신에 넣지 못했어요.';
+        throw err;
+      } finally {
+        state.uploading = false;
+        emit();
+      }
+    }
 
     async function emergencyStop() {
       state.abortRequested = true;
@@ -665,6 +757,7 @@
       disconnect,
       sendBrew,
       sendHotWater,
+      saveSlot,
       emergencyStop,
       tare,
       queryStatus,
@@ -690,6 +783,9 @@
     wireDoseAndRatio,
     buildRecipeFrames,
     buildHotWaterFrames,
+    buildSlotFrame,
+    SLOTS,
+    isCustomFirmware: version => CUSTOM_FIRMWARE.includes(version),
     parseTelemetry,
     detectEnvironment,
     buildBluefyUrl,

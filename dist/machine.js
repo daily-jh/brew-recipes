@@ -1,4 +1,4 @@
-// 머신 화면(#machine). 머신을 차례로 시험하는 점검과, 청소할 때를 알려 주는 셈.
+// 머신 화면(#machine). 머신을 차례로 시험하는 점검과, 청소할 때를 알려 주는 셈. 레시피 화면의 ‘머신 A·B·C에 넣기’도 여기 있다.
 // 위쪽의 순수 함수는 tests/machine.test.js 로 검사하고, 화면은 app.js 가 BrewMachine.create(ctx)로 만든다.
 (function (root) {
   const DAY = 86400000, BAGS = 4, BAG = 200;
@@ -40,6 +40,15 @@
     const v = input && typeof input === 'object' ? input : {}, date = x => Number.isFinite(x) && x > 0 && x <= Date.now() + DAY ? x : 0;
     return { grinder: date(v.grinder), scale: date(v.scale), months: MONTHS.includes(v.months) ? v.months : 3 };
   }
+  // 머신에 넣은 레시피. 머신의 값을 읽어 올 수는 없어 이 홈페이지에서 넣은 것만 적는다.
+  function makeSlots(input) {
+    const v = input && typeof input === 'object' ? input : {}, out = {};
+    for (const k of root.BrewBLE.SLOTS) {
+      const x = v[k];
+      if (x && typeof x === 'object' && typeof x.title === 'string' && [x.grind, x.water, x.at].every(Number.isFinite)) out[k] = { title: x.title.slice(0, 80), grind: x.grind, water: x.water, at: x.at };
+    }
+    return out;
+  }
   const addMonths = (ts, n) => { const d = new Date(ts), day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return d.getTime(); };
   // 청소한 적을 적지 않았으면 첫 기록부터 센다. 세정제는 공식 안내대로 원두 4봉마다이고, 한 봉은 내 봉투들의 가운데 크기로 본다.
   function careState(brews, beans, care, now) {
@@ -51,9 +60,10 @@
   }
 
   function create(ctx) {
-    const { read, write, esc, notify, render, ble, route } = ctx, KEY = 'brew-check', CARE = 'brew-care';
+    const { read, write, esc, notify, render, ble, route } = ctx, KEY = 'brew-check', CARE = 'brew-care', SLOTS = 'brew-slots';
     let results = (v => v && typeof v === 'object' && !Array.isArray(v) ? v : {})(read(KEY)), care = makeCare(read(CARE)), was = null;
     let run = null, picked = ''; // 진행 중인 시험 { id, phase: 'busy' | 'ask', text, stop, codes }
+    let slots = makeSlots(read(SLOTS)), asking = null, unfolded = ''; // asking 은 넣기 전에 묻는 중 { key, slug, busy }, unfolded 는 펼쳐 둔 레시피
     const day = ts => new Date(ts).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
     const shown = () => route().name === 'machine';
     const paint = () => { if (shown()) render(); };
@@ -89,8 +99,9 @@
         say('머신을 찾고 있어요');
         if (!ble.getState().connected) await ble.connect();
         const t = await ble.queryStatus();
-        if (t && Number.isFinite(t.stateCode)) finish('connect', true, t.stateLabel);
-        else finish('connect', false, '연결은 됐지만 머신이 상태를 보내지 않음');
+        const fw = ble.getState().firmware, version = fw ? `머신 버전 ${fw}${root.BrewBLE.isCustomFirmware(fw) ? ', 비공식(bleUI)' : ''}` : '';
+        if (t && Number.isFinite(t.stateCode)) finish('connect', true, [t.stateLabel, version].filter(Boolean).join(', '));
+        else finish('connect', false, ['연결은 됐지만 머신이 상태를 보내지 않음', version].filter(Boolean).join(', '));
       },
       async tare() {
         say('영점을 맞추고 있어요');
@@ -223,11 +234,41 @@
         ${was ? '<button type="button" class="link small" data-care="undo">방금 적은 것 되돌리기</button>' : ''}
         <p class="small soft">홈페이지 기록에 있는 잔만 세요. 다른 앱으로 내린 잔은 첫 화면의 ‘방금 내렸어요’로 남겨 주세요.</p></section>`;
     }
+    // ---- 레시피 화면의 ‘머신 A·B·C에 넣기’. r 은 지금 화면에 보이는 값(맞춘 분쇄도와 배율)이다 ----
+    function slotBox(r) {
+      const ask = asking && asking.slug === r.slug ? asking : null, old = ask && slots[ask.key];
+      const act = !ask ? `<div class="btn-row slot-keys">${root.BrewBLE.SLOTS.map(k => `<button type="button" class="btn subtle sm" data-slot-pick="${k}" data-slug="${esc(r.slug)}">${k}에 넣기</button>`).join('')}</div>`
+        : `<div class="ask stack" role="status"><p><strong>${ask.busy ? `머신 ${ask.key}에 넣고 있어요` : `머신 ${ask.key}에 있던 레시피는 지워져요. 바꿀까요?`}</strong></p>
+          <p class="small">${old ? `지금은 ${esc(old.title)}, ` : ''}새로 넣을 값은 분쇄도 ${r.config.grinderSize}, 물 ${r.water}ml예요.</p>
+          ${ask.busy ? '' : `<div class="btn-row"><button type="button" class="btn sm" data-slot-save="${ask.key}" data-slug="${esc(r.slug)}">${ask.key}에 넣기</button><button type="button" class="btn subtle sm" data-slot-close>그만두기</button></div>`}</div>`;
+      const has = root.BrewBLE.SLOTS.filter(k => slots[k]);
+      return `<section class="block card-details" id="slots"><details ${unfolded === r.slug ? 'open' : ''}><summary>머신 A·B·C에 넣어 두기</summary><div class="stack">
+        <p class="small soft">머신의 A, B, C에 넣어 두면 폰 없이 머신에서 골라 내려요. 원두는 ${r.config.dose}g을 담아 주세요.</p>
+        ${act}
+        ${has.length ? `<ul class="rebuy">${has.map(k => `<li><div><strong>${k}. ${esc(slots[k].title)}</strong><p class="small soft">분쇄도 ${slots[k].grind}, 물 ${slots[k].water}ml, ${esc(day(slots[k].at))}에 넣음</p></div></li>`).join('')}</ul>` : ''}
+        <p class="small soft">다른 앱에서 바꾼 것은 여기에 나오지 않아요. 머신에서 내린 잔은 첫 화면의 ‘방금 내렸어요’로 남겨 주세요.</p></div></details></section>`;
+    }
+    async function putSlot(key, slug) {
+      const r = ctx.shown(slug);
+      if (!r || (asking && asking.busy)) return;
+      if (ctx.running() || run) { notify('지금 머신을 쓰고 있어요. 끝난 뒤에 해 주세요'); return; }
+      asking = { key, slug, busy: true }; render();
+      try {
+        if (!ble.getState().connected) await ble.connect();
+        await ble.saveSlot(r.config, key);
+        slots = makeSlots({ ...slots, [key]: { title: r.title, grind: r.config.grinderSize, water: r.water, at: Date.now() } });
+        write(SLOTS, slots); notify(`머신 ${key}에 넣었어요. 머신에서 값을 한 번 확인해 주세요`);
+      } catch (err) { notify((err && err.message) || '머신에 넣지 못했어요'); }
+      asking = null; render();
+    }
     const page = () => `<header class="band plain"><div class="in"><a class="back" href="#kiosk">거치</a><h1 tabindex="-1">머신 점검과 청소</h1></div></header><div class="in hub-grid"><div class="hub-2col">${checkBox()}${careBox()}</div></div>`;
 
     const setCare = next => { care = makeCare(next); write(CARE, care); };
     async function click(e) {
       const hit = sel => e.target.closest(sel); let b;
+      if ((b = hit('[data-slot-pick]'))) { asking = { key: b.dataset.slotPick, slug: b.dataset.slug, busy: false }; unfolded = b.dataset.slug; render(); return true; }
+      if ((b = hit('[data-slot-save]'))) { await putSlot(b.dataset.slotSave, b.dataset.slug); return true; }
+      if (hit('[data-slot-close]')) { asking = null; render(); return true; }
       if ((b = hit('[data-check-pick]'))) { picked = b.dataset.checkPick; render(); document.getElementById('check').scrollIntoView({ block: 'start' }); return true; }
       if ((b = hit('[data-check-run]'))) { await start(b.dataset.checkRun); return true; }
       if ((b = hit('[data-check-answer]'))) { if (run) finish(run.id, b.dataset.checkAnswer === 'yes', run.note); return true; }
@@ -249,8 +290,8 @@
       return [grinder.due ? ['그라인더를 청소할 때예요', `지난 청소 뒤로 원두 ${grinder.ground.toLocaleString('ko-KR')}g을 갈았어요`] : null, scale.over ? ['석회를 제거할 때예요', scale.known ? `${day(care.scale)}에 하고 ${care.months}개월이 지났어요` : `기록을 시작한 지 ${care.months}개월이 지났어요`] : null]
         .filter(Boolean).map(([t, s]) => `<li><a href="#machine"><strong>${t}</strong><small>${s}</small></a></li>`);
     }
-    return { page, click, change, todos, care: () => care, setCare, leave: () => { picked = ''; was = null; } };
+    return { page, slotBox, click, change, todos, care: () => care, setCare, leave: () => { picked = ''; was = null; unfolded = ''; if (asking && !asking.busy) asking = null; } };
   }
 
-  root.BrewMachine = { STEPS, water, isOpen, nextOpen, flowOf, poured, report, makeCare, careState, create };
+  root.BrewMachine = { STEPS, water, isOpen, nextOpen, flowOf, poured, report, makeCare, careState, makeSlots, create };
 })(globalThis);

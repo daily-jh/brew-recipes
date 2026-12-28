@@ -9,6 +9,7 @@
   "grinderStop": "580101b10d0c00000001a6ba",
   "grinderExit": "5801014c1f0c000000015e49"
  },
+ "slot": {"name": "공식 앱이 A에 저장할 때의 캡처 (xBloom-bleUI tests/test_save_slot.py의 CAP_A)", "config": {"dose": 15, "grandWater": 16, "grinderSize": 60, "rpm": 120, "isEnableBypassWater": 2, "bypassVolume": 0, "pourList": [{"volume": 50, "temperature": 92, "flowRate": 3.0, "pattern": 3, "pausing": 45, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 1}, {"volume": 70, "temperature": 91, "flowRate": 3.0, "pattern": 3, "pausing": 5, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"volume": 65, "temperature": 90, "flowRate": 3.0, "pattern": 3, "pausing": 5, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}, {"volume": 55, "temperature": 90, "flowRate": 3.0, "pattern": 3, "pausing": 5, "isEnableVibrationBefore": 2, "isEnableVibrationAfter": 2}]}, "frame": "580102f62c3100000001001220325c0202d300781e465b0200fb00001e415a0200fb00001e375a0200fb00001e3ca00838"},
  "cases": [
   {
    "name": "via-hot",
