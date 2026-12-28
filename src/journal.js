@@ -301,14 +301,15 @@
 
   // ---- 한 달 결산. month 는 'YYYY-MM' ----
   const monthOf = at => iso(new Date(at)).slice(0, 7);
+  // 딱 좋았던 잔이 많은 순. 같으면 많이 마신 순.
+  function topOf(brews, pick) {
+    const m = new Map();
+    for (const b of brews) { const k = pick(b); if (k) { const v = m.get(k) || { key: k, cups: 0, good: 0, brew: b }; v.cups++; if (b.taste === 0) v.good++; m.set(k, v); } }
+    return [...m.values()].sort((a, b) => b.good - a.good || b.cups - a.cups)[0] || null;
+  }
   function month(beans, brews, key) {
     const mine = brews.filter(b => monthOf(b.at) === key), days = {};
     for (const b of mine) { const d = new Date(b.at).getDate(); (days[d] = days[d] || []).push(b); }
-    const top = pick => {
-      const m = new Map();
-      for (const b of mine) { const k = pick(b); if (k) { const v = m.get(k) || { key: k, cups: 0, good: 0, brew: b }; v.cups++; if (b.taste === 0) v.good++; m.set(k, v); } }
-      return [...m.values()].sort((a, b) => b.good - a.good || b.cups - a.cups)[0] || null;
-    };
     const costs = mine.map(b => { const x = beans.find(y => y.id === b.beanId); return x && x.price > 0 && x.grams > 0 ? x.price / x.grams * b.dose : null; }).filter(v => v !== null);
     const bought = beans.filter(b => monthOf(b.boughtAt) === key);
     const [y, m] = key.split('-').map(Number);
@@ -316,8 +317,37 @@
       key, cups: mine.length, grams: Math.round(mine.reduce((n, b) => n + b.dose, 0)), good: mine.filter(b => b.taste === 0).length, rated: mine.filter(b => b.taste !== null).length,
       spent: bought.reduce((n, b) => n + b.price, 0), bags: bought.length, unpriced: bought.filter(b => !b.price).length,
       drunk: Math.round(costs.reduce((n, v) => n + v, 0)), priced: costs.length,
-      bean: top(b => b.beanName), recipe: top(b => b.title), days, first: new Date(y, m - 1, 1).getDay(), length: new Date(y, m, 0).getDate(),
+      bean: topOf(mine, b => b.beanName), recipe: topOf(mine, b => b.title), days, first: new Date(y, m - 1, 1).getDay(), length: new Date(y, m, 0).getDate(),
     };
+  }
+
+  // ---- 평생 기록. year 가 0이면 처음부터 지금까지 ----
+  const yearOf = at => new Date(at).getFullYear();
+  // 서버에만 남은 것을 더한다. 겹치면 이 브라우저의 것을 쓴다.
+  function withPast(mine, past) { const here = new Set(mine.map(x => x.id)); return [...mine, ...past.filter(x => !here.has(x.id))]; }
+  function lifetime(beans, brews, year) {
+    const mine = brews.filter(b => !year || yearOf(b.at) === year), bought = beans.filter(b => !year || yearOf(b.boughtAt) === year), years = [...new Set(brews.map(b => yearOf(b.at)))].sort((a, b) => b - a);
+    const bars = year ? Array.from({ length: 12 }, (_, i) => ({ key: i + 1, cups: 0 })) : [...years].reverse().map(y => ({ key: y, cups: 0 }));
+    for (const b of mine) bars.find(x => x.key === (year ? new Date(b.at).getMonth() + 1 : yearOf(b.at))).cups++;
+    return {
+      year, years, bars, cups: mine.length, grams: Math.round(mine.reduce((n, b) => n + b.dose, 0)), good: mine.filter(b => b.taste === 0).length, rated: mine.filter(b => b.taste !== null).length,
+      spent: bought.reduce((n, b) => n + b.price, 0), bags: bought.length, unpriced: bought.filter(b => !b.price).length, kinds: new Set(mine.map(b => b.beanName).filter(Boolean)).size,
+      since: mine.length ? Math.min(...mine.map(b => Date.parse(b.at))) : null, most: [...bars].sort((a, b) => b.cups - a.cups)[0] || null,
+      bean: topOf(mine, b => b.beanName), recipe: topOf(mine, b => b.title), like: favorite(beans, mine),
+    };
+  }
+  // 딱 좋았던 잔의 분쇄도. 같은 원두를 다시 사도 이어지게 봉투가 아니라 이름을 본다.
+  // same 은 원두와 레시피마다, roast 는 처음 사는 원두에 쓸 배전도와 레시피마다(두 가지 원두, 세 잔부터 말한다).
+  function sweetSpots(beans, brews) {
+    const roastOf = new Map(beans.map(b => [b.id, b.roast])), same = new Map(), roast = new Map();
+    const add = (map, k, more, b) => { const g = map.get(k) || { ...more, good: [], rated: 0, names: new Set(), at: 0 }; g.rated++; if (b.taste === 0) { g.good.push(b.grind); g.names.add(b.beanName.toLowerCase()); g.at = Math.max(g.at, Date.parse(b.at) || 0); } map.set(k, g); };
+    for (const b of brews) {
+      if (!b.grind || b.taste === null || b.taste === undefined || !b.beanName) continue;
+      add(same, `${b.beanName.toLowerCase()}|${b.slug}`, { name: b.beanName, slug: b.slug, title: b.title }, b);
+      if (roastOf.get(b.beanId)) add(roast, `${roastOf.get(b.beanId)}|${b.slug}`, { name: roastOf.get(b.beanId), slug: b.slug, title: b.title }, b);
+    }
+    const done = map => [...map.values()].filter(g => g.good.length).map(({ good, names, ...g }) => ({ ...g, good: good.length, beans: names.size, lo: Math.min(...good), hi: Math.max(...good), grind: Math.round(middle(good)) })).sort((a, b) => b.good - a.good || b.at - a.at);
+    return { same: done(same), roast: done(roast).filter(g => g.good >= 3 && g.beans >= 2) };
   }
 
   // ---- 오늘의 추천. 점수에 가장 크게 보탠 까닭을 함께 돌려준다 ----
@@ -534,6 +564,6 @@
   root.BrewJournal = {
     DAY, GRADES, ROASTS, PROCESSES, TASTES, STRENGTHS, tasteLabel, restDays, freshness, pace, supply, cupPrice, rank, favorite, nextGrind, nextStep, shiftRatio, withSet, baseOf, addVersion, takeGrinds, mergeVersions,
     overhead, startFor, trim, sync, makeBean, makeBrew, makeDuel, makeRecipe, xbrwLink, fromXbrw, exportText, readBackup, merge, mergeExtras, backupDue,
-    fit, makeAbout, mergeAbout, bagPrompt, parseBag, measure, diagnose, monthOf, month, recommend, standings,
+    fit, makeAbout, mergeAbout, bagPrompt, parseBag, measure, diagnose, monthOf, month, withPast, lifetime, sweetSpots, recommend, standings,
   };
 })(globalThis);
