@@ -133,3 +133,13 @@ test('저장값 이름과 서버 주소가 다른 곳과 맞는다', () => {
   assert.match(html, new RegExp(`connect-src [^;]*${S.STORE.replace(/[.]/g, '\\.')}[; ]`));
   assert.ok(app.includes("!k.startsWith('brew-sync')")); assert.ok(!S.KEYS.some(k => /session|sync/.test(k)));
 });
+test('300잔이 넘어 빠진 잔도 평생 기록에서 읽고, 이 기기에는 적지 않는다', async () => {
+  const at = i => new Date(Date.parse('2026-01-01T00:00:00Z') + i * 3600000).toISOString(), all = Array.from({ length: 300 }, (_, i) => brew(`n${i}`, at(i + 1))).reverse();
+  const a = device({ 'brew-beans': [bean('a')], 'brew-journal': [...all.slice(1), brew('old', at(0))] });
+  assert.equal(await a.sync.past(), null, '꺼 두었으면 부르지 않는다');
+  await a.sync.start(); a.set('brew-journal', all); await a.sync.run();
+  const kept = [...a.disk].map(x => x.join()).join(), got = await a.sync.past();
+  assert.equal(got.brews.length, 301); assert.ok(got.brews.some(b => b.id === 'old')); assert.equal(got.beans.length, 1);
+  assert.equal([...a.disk].map(x => x.join()).join(), kept); assert.equal(J.withPast(a.get('brew-journal'), got.brews).length, 301);
+  a.online = false; await assert.rejects(a.sync.past());
+});

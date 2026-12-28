@@ -307,3 +307,21 @@ test('화면에 들어갈 수 없는 id의 원두와 기록은 받지 않는다'
   const out = J.merge({ beans: [], brews: [], duels: [] }, raw, iso(0));
   assert.equal(out.addedBeans + out.addedBrews, 0);
 });
+test('평생 기록은 해마다 따로 세고, 전체를 고르면 해를 견준다', () => {
+  const mk = (id, at, more) => J.makeBrew({ id, at, slug: 'r', title: 'R', beanId: 'a', beanName: '가', dose: 15, grind: 60, ...more });
+  const all = [mk('1', '2026-03-05T03:00:00Z', { taste: 0 }), mk('2', '2026-03-09T03:00:00Z'), mk('3', '2025-07-01T03:00:00Z', { beanName: '나' })];
+  const bags = [J.makeBean({ id: 'a', name: '가', grams: 200, price: 20000, boughtAt: '2026-03-01T03:00:00Z' }, 'a', '2026-03-01T03:00:00Z'), J.makeBean({ id: 'b', name: '나', grams: 200, price: 9000, boughtAt: '2025-06-20T03:00:00Z' }, 'b', '2025-06-20T03:00:00Z')];
+  const y = J.lifetime(bags, all, 2026), t = J.lifetime(bags, all, 0);
+  assert.deepEqual(y.years, [2026, 2025]); assert.equal(y.cups, 2); assert.equal(y.spent, 20000); assert.equal(y.bars.length, 12); assert.equal(y.most.key, 3); assert.equal(y.most.cups, 2); assert.equal(y.bean.key, '가');
+  assert.equal(t.cups, 3); assert.equal(t.spent, 29000); assert.deepEqual(t.bars, [{ key: 2025, cups: 1 }, { key: 2026, cups: 2 }]); assert.equal(t.kinds, 2);
+  assert.equal(J.lifetime([], [], 0).most, null);
+});
+test('잘 맞던 분쇄도는 봉투가 달라도 이름으로 잇고, 좋았던 잔만 본다', () => {
+  let n = 0; const mk = (beanId, beanName, grind, taste) => J.makeBrew({ id: `s${n++}`, at: '2026-03-05T03:00:00Z', slug: 'r', title: 'R', beanId, beanName, dose: 15, grind, taste });
+  const bag = (id, name) => J.makeBean({ id, name, grams: 200, roast: '라이트' }, id, '2026-03-01T03:00:00Z');
+  const s = J.sweetSpots([bag('a', '가'), bag('b', '가'), bag('c', '나')], [mk('a', '가', 60, 0), mk('b', '가', 64, 0), mk('b', '가', 40, 2), mk('c', '나', 70, -1)]);
+  assert.equal(s.same.length, 1); assert.deepEqual([s.same[0].lo, s.same[0].hi, s.same[0].grind, s.same[0].good, s.same[0].rated], [60, 64, 62, 2, 3]);
+  assert.equal(s.roast.length, 0, '한 가지 원두만으로는 처음 사는 원두를 말하지 않는다');
+  const more = J.sweetSpots([bag('a', '가'), bag('c', '나')], [mk('a', '가', 60, 0), mk('a', '가', 62, 0), mk('c', '나', 70, 0)]);
+  assert.deepEqual([more.roast[0].name, more.roast[0].lo, more.roast[0].hi, more.roast[0].beans], ['라이트', 60, 70, 2]);
+});

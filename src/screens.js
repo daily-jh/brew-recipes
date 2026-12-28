@@ -370,9 +370,54 @@
           ${m.unpriced ? `<p class="small soft">가격을 적지 않은 봉투 ${m.unpriced}개는 쓴 돈에서 빠졌어요.</p>` : ''}
           <button type="button" class="btn subtle" data-month-share="${key}">결산 공유하기</button></section>` : '<p>이달에는 기록이 없어요.</p><div class="btn-row"><a class="btn main" href="#">레시피 고르기</a></div>'}</div>`;
     }
+    async function shareText(text) {
+      try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); notify('결산을 복사했어요'); } } catch (err) { if (err.name !== 'AbortError') notify('공유하지 못했어요'); }
+    }
     function monthText(key) {
       const m = J.month(beans, brews, key), [y, mo] = key.split('-').map(Number), secret = brews.some(hidden);
       return [`${y}년 ${mo}월 커피`, `${m.cups}잔, 원두 ${m.grams}g`, m.spent ? `원두에 쓴 돈 ${won(m.spent)}` : '', m.recipe && !secret ? `레시피 ${m.recipe.key} ${m.recipe.cups}잔` : '', m.bean ? `원두 ${m.bean.key} ${m.bean.cups}잔` : ''].filter(Boolean).join('\n');
+    }
+
+    // ---- 평생 기록 ----
+    // 이 브라우저에는 300잔까지만 있다. 서버 저장을 켠 기기는 열 때마다 옛 잔까지 읽어 함께 센다. 읽은 것은 저장하지 않는다.
+    let past = null, pastState = '', year = null, allSpots = false;
+    async function loadPast() {
+      if (!ctx.server() || ctx.server().view().state === 'off') { past = null; pastState = 'off'; return; }
+      pastState = 'busy';
+      try { past = await ctx.server().past(); pastState = past ? 'ok' : 'off'; } catch { pastState = 'away'; }
+      const box = document.getElementById('history'); if (box) box.innerHTML = historyBox();
+    }
+    const lifeOf = y => { const all = J.withPast(brews, past ? past.brews : []).filter(b => !hidden(b)), bags = J.withPast(beans, past ? past.beans : []); return { all, bags, m: J.lifetime(bags, all, y) }; };
+    const spot = g => `<li><span>${esc(g.name)}<small>${esc(g.title)}, 좋았던 ${g.good}잔</small></span><strong>${g.lo === g.hi ? g.grind : `${g.lo}~${g.hi}`}</strong></li>`;
+    function historyBox() {
+      const newest = lifeOf(0).m.years[0] || 0, y = year === null ? newest : year, { all, bags, m } = lifeOf(y), extra = all.length - brews.filter(b => !hidden(b)).length;
+      const note = { busy: '서버에서 옛 기록을 가져오고 있어요.', away: '서버에 연결되지 않아 이 브라우저의 기록만 세었어요. Tailscale을 켜고 다시 열어 주세요.', ok: extra > 0 ? `서버에만 남은 옛 기록 ${extra}잔도 함께 세었어요.` : '' }[pastState] || '';
+      const from = pastState === 'off' ? '<p class="small soft">이 브라우저에는 최근 300잔까지만 남아요. 서버 저장을 켠 기기에서는 그보다 옛 잔도 함께 볼 수 있어요.</p><a class="link small" href="#backup">서버 저장 켜기</a>' : note ? `<p class="small soft">${note}</p>` : '';
+      if (!all.length) return `<p>아직 기록이 없어요.</p>${from}<div class="btn-row"><a class="btn main" href="#">레시피 고르기</a></div>`;
+      const top = Math.max(1, ...m.bars.map(b => b.cups)), unit = y ? '월' : '년', { same, roast } = J.sweetSpots(bags, all), some = allSpots ? same : same.slice(0, 6), secret = brews.some(hidden);
+      return `<div class="hub-2col"><section class="month">
+          <div class="note-chips" role="group" aria-label="볼 해">${[...m.years, 0].map(v => `<button type="button" class="chip" data-year="${v}" aria-pressed="${v === y}">${v ? `${v}년` : '전체'}</button>`).join('')}</div>
+          <p class="month-lead">${y ? `${y}년에` : `${new Date(m.since).getFullYear()}년 ${new Date(m.since).getMonth() + 1}월부터`} ${m.cups}잔을 내려 마셨어요.${m.spent ? ` 원두에 ${won(m.spent)}을 썼어요.` : ''}</p>
+          <ul class="year-bars">${m.bars.map(b => `<li aria-label="${b.key}${unit} ${b.cups}잔"${b.cups && b === m.most ? ' class="most"' : ''}><b>${b.cups || ''}</b><i style="height:${Math.round(b.cups / top * 100)}%"></i><small>${y ? b.key : `${b.key}년`}</small></li>`).join('')}</ul>
+          <ul class="log-list">
+            ${m.cups && y ? `<li><span>가장 많이 마신 달</span><strong>${m.most.key}월, ${m.most.cups}잔</strong></li>` : ''}
+            ${m.recipe ? `<li><span>${m.recipe.good ? '가장 좋았던' : '가장 많이 내린'} 레시피</span><strong>${esc(m.recipe.key)}, ${m.recipe.cups}잔</strong></li>` : ''}
+            ${m.bean ? `<li><span>${m.bean.good ? '가장 좋았던' : '가장 많이 마신'} 원두</span><strong>${esc(m.bean.key)}, ${m.bean.cups}잔</strong></li>` : ''}
+            ${m.like ? `<li><span>입에 맞던 원두</span><strong>${m.like.roast}, ${m.like.process}</strong></li>` : ''}
+            ${m.rated ? `<li><span>딱 좋았던 잔</span><strong>맛을 남긴 ${m.rated}잔 중 ${m.good}잔</strong></li>` : ''}
+            <li><span>갈아 쓴 원두</span><strong>${m.grams.toLocaleString('ko-KR')}g${m.kinds ? `, ${m.kinds}가지` : ''}</strong></li></ul>
+          ${m.unpriced ? `<p class="small soft">가격을 적지 않은 봉투 ${m.unpriced}개는 쓴 돈에서 빠졌어요.</p>` : ''}${secret ? '<p class="small soft">맛 대결 중인 잔은 끝난 뒤에 더해요.</p>' : ''}${from}
+          <button type="button" class="btn main" data-year-share="${y}">${y ? `${y}년` : '전체'} 결산 공유하기</button></section>
+        <div class="stack"><section class="block stack"><h2>잘 맞던 분쇄도</h2>${same.length ? `<p class="small soft">지금까지 딱 좋았다고 남긴 잔의 분쇄도예요. 같은 원두를 다시 살 때 여기서 시작하세요.</p>
+          <ul class="log-list spots">${some.map(spot).join('')}</ul>${same.length > 6 ? `<button type="button" class="link small" data-spots>${allSpots ? '줄여 보기' : `${same.length}가지 모두 보기`}</button>` : ''}` : '<p class="small soft">맛을 ‘딱 좋아요’로 남긴 잔이 생기면 원두마다 맞던 분쇄도를 모아 드려요.</p>'}</section>
+          ${roast.length ? `<section class="block stack"><h2>처음 사는 원두라면</h2><p class="small soft">볶은 정도가 같은 다른 원두에서 좋았던 분쇄도예요.</p><ul class="log-list spots">${roast.slice(0, 5).map(g => spot({ ...g, name: `${g.name} 원두` })).join('')}</ul></section>` : ''}</div></div>`;
+    }
+    function historyPage() {
+      return `<header class="band plain"><div class="in"><a class="back" href="#journal">추출 기록</a><h1 tabindex="-1">평생 기록</h1></div></header><div class="in hub-grid" id="history">${historyBox()}</div>`;
+    }
+    function yearText(y) {
+      const { m } = lifeOf(y);
+      return [y ? `${y}년 커피 결산` : '지금까지의 커피', `${m.cups}잔, 원두 ${m.grams}g`, m.spent ? `원두에 쓴 돈 ${won(m.spent)}` : '', m.recipe ? `레시피 ${m.recipe.key} ${m.recipe.cups}잔` : '', m.bean ? `원두 ${m.bean.key} ${m.bean.cups}잔` : '', m.rated ? `딱 좋았던 잔 ${m.good}잔` : ''].filter(Boolean).join('\n');
     }
 
     // ---- 오늘의 추천 ----
@@ -765,7 +810,7 @@
 
     function journalPage() {
       return `<header class="band plain"><div class="in"><a class="back" href="#">레시피</a><h1 tabindex="-1">추출 기록</h1>${brews.length ? '' : '<p class="soft">추출이 끝나면 물줄기와 맛이 여기에 저절로 쌓여요. 맛을 남길수록 다음 분쇄도를 더 좁혀 드려요.</p>'}
-          <div class="quick-3" style="margin-top:12px"><a class="btn subtle sm" href="#monthly">한 달 결산</a><a class="btn subtle sm" href="#duel">${duel ? '맛 대결 이어하기' : '맛 대결'}</a><a class="btn subtle sm" href="#grind">분쇄 가이드</a></div></div></header>
+          <div class="quick-3 four" style="margin-top:12px"><a class="btn subtle sm" href="#monthly">한 달 결산</a><a class="btn subtle sm" href="#history">평생 기록</a><a class="btn subtle sm" href="#duel">${duel ? '맛 대결 이어하기' : '맛 대결'}</a><a class="btn subtle sm" href="#grind">분쇄 가이드</a></div></div></header>
         <div class="in hub-grid">${unsureBox()}<div class="hub-2col"><section class="block brews">${brews.length ? `<ul>${brews.slice(0, 60).map(brewRow).join('')}</ul>` : `<p>아직 기록이 없어요.</p><div class="btn-row" style="margin-top:12px"><a class="btn main" href="#">첫 잔 내리러 가기</a></div>`}</section>
         <div class="stack">${logBox()}${grindMap()}
         ${xbrwBox()}
@@ -1017,10 +1062,11 @@
       if (hit('[data-bag-read]')) { fillBag(document.getElementById('bag-text').value); return true; }
       if ((b = hit('[data-month]'))) { monthKey = b.dataset.month; render(); return true; }
       if ((b = hit('[data-month-share]'))) {
-        const text = monthText(b.dataset.monthShare);
-        try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); notify('결산을 복사했어요'); } } catch (err) { if (err.name !== 'AbortError') notify('공유하지 못했어요'); }
-        return true;
+        await shareText(monthText(b.dataset.monthShare)); return true;
       }
+      if ((b = hit('[data-year]'))) { year = Number(b.dataset.year); render(); return true; }
+      if (hit('[data-spots]')) { allSpots = !allSpots; render(); return true; }
+      if ((b = hit('[data-year-share]'))) { await shareText(yearText(Number(b.dataset.yearShare))); return true; }
       if ((b = hit('[data-duel-brew]'))) {
         const i = Number(b.dataset.duelBrew), id = duel.id;
         if (await ctx.brew(cupSlug(i), `컵 ${i + 1}`) && duel && duel.id === id) setDuel({ ...duel, brewed: duel.brewed.map((v, k) => k === i ? true : v) });
@@ -1250,6 +1296,7 @@
       if (name === 'beans' && beanOf(params.read)) { if (reading !== params.read) setReading(params.read); }
       if (name !== 'duel') revealed = null;
       if (name !== 'monthly') monthKey = '';
+      if (name === 'history') loadPast(); else { past = null; year = null; allSpots = false; }
       if (name !== 'live' && live && live.demo) { clearInterval(live.timer); live = null; }
     }
     // 추출하던 화면이 꺼졌으면 쓴 원두와 잔은 남기고, 끝은 확인하지 못했다고 적는다.
@@ -1258,7 +1305,7 @@
     setTimeout(keepDaily, 1500);
 
     return {
-      pages: { live: livePage, journal: journalPage, beans: beansPage, duel: duelPage, monthly: monthPage, grind: grindPage, flavor: flavorPage, community: communityPage, backup: backupPage }, enter, after: () => { if (live && ctx.route().name === 'live') { const v = live.tracker.view(time()); if (v.status === 'running') paint(); else L.fill(document.querySelector('#live .server'), v.peak, live.recipe); } },
+      pages: { live: livePage, journal: journalPage, beans: beansPage, duel: duelPage, monthly: monthPage, history: historyPage, grind: grindPage, flavor: flavorPage, community: communityPage, backup: backupPage }, enter, after: () => { if (live && ctx.route().name === 'live') { const v = live.tracker.view(time()); if (v.status === 'running') paint(); else L.fill(document.querySelector('#live .server'), v.peak, live.recipe); } },
       click, submit, input, change, begin, running, liveTitle, stopped: () => { if (running()) { live.tracker.finish('stopped', Date.now()); end(); } },
       askFiles, askText, catchUp, serverPaint, tuned, versionBox, tryTaste, xbrwOpen, beanBar, backupCard, todos, recent, quickBox, brews: () => brews, beans: () => beans, overhead: () => J.overhead(brews),
     };
