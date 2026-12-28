@@ -90,7 +90,7 @@
 
 ## 백업
 
-`#backup` 한 화면에 저장, 자동 백업, 불러오기를 모은다. 서버를 거치지 않는다.
+`#backup` 한 화면에 저장, 자동 백업, 불러오기를 모은다. 파일 백업과 자동 백업은 서버를 거치지 않는다. 기기끼리 맞추는 것은 아래 ‘서버 저장’을 켠 때만 한다.
 
 ‘전체 백업 파일 저장’은 이 브라우저의 데이터 전부를 글 파일 하나(`brew-날짜.txt`, 내용은 JSON)로 만든다. 아이폰은 앱 안 브라우저가 내려받기를 못 해서 공유 시트로, 안드로이드와 컴퓨터는 바로 내려받는다. 다른 기기에서는 홈페이지를 열고 그 파일을 고른다. 페이지는 저장이 됐는지 알 수 없어서 사용자에게 묻고, ‘네’라고 할 때만 보관한 날을 적는다.
 
@@ -105,9 +105,27 @@
 - 글로 복사하기는 클립보드를 거쳐서 캡처를 뺀다.
 - 일주일 넘게 보관하지 않았고 새 기록이 있으면 첫 화면에서 알린다.
 
+## 서버 저장
+
+`#backup`의 ‘서버에 저장’을 켠 기기끼리 같은 기록을 본다. 켜지 않은 기기는 아무것도 보내지 않는다. 화면 쪽은 `src/sync.js`, 서버는 `server/brew-store/store.py`(파이썬 표준 라이브러리만)다.
+
+- 맞추는 것: 원두, 추출 기록, 맛 대결, 내 레시피, 레시피 버전. **로그인 토큰, 상품 캡처, 화면 설정, 앱 링크, 예약은 보내지 않는다.**
+- 때: 열 때, 화면으로 돌아올 때, 기록이 바뀐 2초 뒤. 추출 중에는 맞추지 않는다. 연결되지 않으면 이 브라우저에 두었다가 다음에 올린다.
+- 기록 하나가 항목 하나다. 서버가 항목마다 번호를 매기고, 그사이 다른 기기가 고쳤으면 받지 않는다. 그러면 받아서 합친 뒤 다시 올린다. 함께 고친 원두는 칸마다 합치고 남은 양은 양쪽에서 쓴 만큼 뺀다. 한쪽이 지우고 한쪽이 고쳤으면 고친 것을 남긴다.
+- 저장값이 통째로 없어진 것(브라우저 정리)은 지운 것으로 보지 않는다. 300잔이 넘어 빠진 잔은 서버에 남는다.
+- 서버는 `tailscale serve`(포트 8444)로 내 Tailscale 계정에만 열린다. 인터넷에는 열지 않는다. 주소는 `sync.js`의 `STORE`와 `index.html`의 `connect-src` 두 곳에 있고 `tests/server-sync.test.js`가 같은지 본다.
+- 이 저장소는 `daily-jh.github.io` 전체를 한 출처로 받는다. 같은 주소 아래의 다른 홈페이지 코드도 내 기기에서는 이 기록을 읽을 수 있으니 커피 기록보다 민감한 것은 넣지 않는다.
+- 서버에는 고친 날마다 한 벌씩 14일치 백업이 남는다(`/var/lib/brew-store/backups`). 되돌릴 때는 서비스를 멈추고 그 파일에서 `id`를 지운 뒤 `state.json`으로 바꾼다. 그러면 기기들이 처음 켤 때처럼 다시 맞춘다.
+
+```bash
+git clone https://github.com/daily-jh/brew-recipes ~/brew-recipes
+bash ~/brew-recipes/server/brew-store/install.sh        # 설치와 업데이트. 끄기는 뒤에 off
+python3 -m unittest discover -s server/brew-store       # 서버 검사
+```
+
 ## 계정 연동 및 보안
 
-`src/account.js`가 브라우저에서 xBloom 서버(`https://client-api.xbloom.com`)로 직접 로그인하고 등록한다. 비밀번호는 저장하지 않으며, **로그인 상태 유지**를 켜면 세션 토큰(`memberId`, `token`)만 `localStorage`(`brew-xbloom-session`)에 보관해 재로그인 없이 유지되고 로그아웃 또는 만료 시 즉시 삭제된다. `src/index.html`의 Strict CSP(`default-src 'none'; script-src 'self'; connect-src https://client-api.xbloom.com https://collective-api.xbloom.com`)와 외부 스크립트 배제 원칙을 유지한다.
+`src/account.js`가 브라우저에서 xBloom 서버(`https://client-api.xbloom.com`)로 직접 로그인하고 등록한다. 비밀번호는 저장하지 않으며, **로그인 상태 유지**를 켜면 세션 토큰(`memberId`, `token`)만 `localStorage`(`brew-xbloom-session`)에 보관해 재로그인 없이 유지되고 로그아웃 또는 만료 시 즉시 삭제된다. `src/index.html`의 Strict CSP(`default-src 'none'; script-src 'self'; connect-src https://client-api.xbloom.com https://collective-api.xbloom.com`과 서버 저장 주소 하나)와 외부 스크립트 배제 원칙을 유지한다.
 
 ## 글꼴
 
@@ -126,4 +144,4 @@ python3 src/fonts/subset.py <PretendardVariable.woff2>
 
 `brew-links`(예전 값, 읽기만 함), `brew-links-v2`(링크와 검증 상태), `brew-extracted`(머신 추출 확인), `brew-last`(마지막으로 고른 레시피), `brew-skin-v2`(디자인 스킨), `brew-kiosk-pins`(거치 빠른 추출 3슬롯), `brew-ble-log`(BLE 실행 기록), `brew-custom-recipes`(가져온 계정·공유·AI 레시피), `brew-xbloom-session`(로그인 유지 세션 토큰), `brew-slots`(머신 A·B·C에 넣은 레시피), `brew-schedule`(걸어 둔 예약의 시각과 이름, 새로고침으로 풀렸는지 알리는 용도).
 
-기록과 원두: `brew-beans`(봉투), `brew-journal`(추출 기록 300잔, 물줄기는 최근 40잔), `brew-bean-prefs`(쓰는 원두, 배송일), `brew-unsure`(머신이 값을 보내지 않아 나왔는지 물어볼 추출), `brew-pending-buy`(다녀온 판매처), `brew-reading`(레시피를 고르는 중인 원두), `brew-duel`·`brew-duels`(진행 중인 맛 대결과 전적), `brew-live`(내리는 중인 잔. 화면이 꺼지면 ‘끝 확인 못 함’으로 남긴다). `brew-versions`(레시피마다 바꾼 값과 기본 버전), `brew-grinds`(예전 분쇄 가이드 값. 열 때 버전으로 옮기고 비운다), `brew-backup`(마지막으로 파일로 보관한 때와 단축어로 보낸 때), `brew-undo`(통째로 바꾸기 전의 저장값). 모두 이 브라우저에만 있다.
+기록과 원두: `brew-beans`(봉투), `brew-journal`(추출 기록 300잔, 물줄기는 최근 40잔), `brew-bean-prefs`(쓰는 원두, 배송일), `brew-unsure`(머신이 값을 보내지 않아 나왔는지 물어볼 추출), `brew-pending-buy`(다녀온 판매처), `brew-reading`(레시피를 고르는 중인 원두), `brew-duel`·`brew-duels`(진행 중인 맛 대결과 전적), `brew-live`(내리는 중인 잔. 화면이 꺼지면 ‘끝 확인 못 함’으로 남긴다). `brew-versions`(레시피마다 바꾼 값과 기본 버전), `brew-grinds`(예전 분쇄 가이드 값. 열 때 버전으로 옮기고 비운다), `brew-backup`(마지막으로 파일로 보관한 때와 단축어로 보낸 때), `brew-undo`(통째로 바꾸기 전의 저장값), `brew-sync`·`brew-sync-base`·`brew-sync-before`(서버 저장을 켰는지, 마지막으로 맞춘 모습, 처음 켤 때 겹쳐서 서버 것으로 바뀐 기록). 서버 저장을 켜지 않으면 모두 이 브라우저에만 있다.

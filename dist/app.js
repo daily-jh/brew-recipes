@@ -22,7 +22,9 @@
 
   let canStore = true;
   const read = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
-  const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { canStore = false; } };
+  let server = null; // 서버 저장(sync.js). 켜 두었으면 기록이 바뀌면 알린다
+  const put = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { canStore = false; } };
+  const write = (key, value) => { put(key, value); if (server) server.touched(key); };
 
   let links = read(KEY);
   if (!links || typeof links !== 'object') { links = migrate(coreRecipes, read(LEGACY), nowIso()); write(KEY, links); }
@@ -1486,8 +1488,9 @@
   const screens = BrewScreens.create({
     read, write, esc, clock, notify, render, findRecipe, toneOf, total, addLog, ble, route: parseRoute, recipes: allRecipes, brew: handleBleBrew, shown,
     addRecipe: upsertCustomRecipes, askButtons, copyNow,
-    // 이 홈페이지가 적은 저장값의 이름. 로그인은 바꾸거나 되돌리지 않으니 뺀다.
-    ownKeys: () => Object.keys(localStorage).filter(k => k.startsWith('brew-') && k !== 'brew-xbloom-session'),
+    // 이 홈페이지가 적은 저장값의 이름. 로그인과 서버에 맞춘 표시는 바꾸거나 되돌리지 않으니 뺀다.
+    server: () => server,
+    ownKeys: () => Object.keys(localStorage).filter(k => k.startsWith('brew-') && k !== 'brew-xbloom-session' && !k.startsWith('brew-sync')),
     // 보관 파일에 담을 것. 로그인 토큰, 예약, 진행 중인 추출은 넣지 않는다.
     extras: () => ({ recipes: customRecipes, links, brewed, settings: { last, pins, skin, care: machine.care() } }),
     restore(raw, empty, versions, replace) {
@@ -1511,6 +1514,21 @@
     current: () => (findRecipe(last) || coreRecipes[0]).slug,
     env: () => { const m = /OS (\d+[_.]\d+)/.exec(navigator.userAgent); return [BLE.detectEnvironment().isBluefy ? 'Bluefy' : '다른 브라우저', m ? `iOS ${m[1].replace('_', '.')}` : ''].filter(Boolean).join(', '); },
   });
+
+  // 백업 화면에서 켠 기기만 서버와 맞춘다. 켜지 않았으면 아무 데도 보내지 않는다.
+  if (!preview) {
+    server = BrewSync.create({
+      read, write: put, busy: screens.running, paint: screens.serverPaint,
+      took() {
+        customRecipes = BrewJournal.sync(customBase, customRecipes, read(CUSTOM_KEY), 'slug'); customBase = customRecipes;
+        if (!findRecipe(last)) { last = coreRecipes[0].slug; write(LAST, last); }
+        screens.catchUp(!/^account/.test(parseRoute().name)); // 로그인 화면은 다시 그리지 않는다
+      },
+    });
+    server.run();
+    addEventListener('online', server.run);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') server.run(); });
+  }
 
   // 새로고침하면 연결과 예약이 함께 사라진다. 조용히 없어지지 않게 알린다.
   const lost = read(SCHED_KEY);
