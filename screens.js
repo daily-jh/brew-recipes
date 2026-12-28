@@ -1062,7 +1062,7 @@
       if ((b = hit('[data-del-brew]'))) { brews = brews.filter(x => x.id !== b.dataset.delBrew); save(); notify('기록을 지웠어요. 원두의 남은 양은 그대로예요'); render(); return true; }
       if (hit('[data-live-end]') && live) { live.tracker.finish('done', Date.now()); end(); return true; }
       if (hit('[data-demo-stop]') && live) { clearInterval(live.timer); const slug = live.recipe.slug; live = null; location.hash = `#${slug}`; return true; }
-      if ((b = hit('[data-demo]'))) { if (running()) { notify('지금 커피를 내리고 있어요. 끝난 뒤에 볼 수 있어요'); location.hash = '#live'; } else begin(tuned(findRecipe(b.dataset.demo)), { demo: true }); return true; }
+      if ((b = hit('[data-demo]'))) { if (running()) { notify('지금 커피를 내리고 있어요. 끝난 뒤에 볼 수 있어요'); location.hash = '#live'; } else begin(ctx.shown(b.dataset.demo), { demo: true }); return true; }
       if (hit('[data-journal-copy]')) {
         notify(await ctx.copyNow(backupText()) ? `원두 ${beans.length}개, 기록 ${brews.length}개와 내 레시피를 복사했어요` : '브라우저가 복사를 막았어요. 주소창 옆 설정에서 허용해 주세요'); return true;
       }
