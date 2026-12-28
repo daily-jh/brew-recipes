@@ -164,10 +164,21 @@
       })();
       return running;
     }
+    // 서버에 있는 잔과 원두를 모두 읽기만 한다. 300잔이 넘어 이 브라우저에서 빠진 옛 잔을 보려는 것이라 저장값은 건드리지 않는다.
+    async function past() {
+      if (!on()) return null;
+      const { items } = await call('/api/state?since=0'), out = { bean: [], brew: [] };
+      for (const [k, x] of Object.entries(items)) {
+        const name = k.slice(0, k.indexOf('/'));
+        if (!out[name] || !x || typeof x.v !== 'string' || !KINDS[name].ok.test(idOf(k))) continue;
+        try { const v = KINDS[name].make(JSON.parse(x.v), idOf(k)); if (v && v.id === idOf(k)) out[name].push(v); } catch { /* 못 읽는 것은 세지 않는다 */ }
+      }
+      return { beans: out.bean, brews: out.brew };
+    }
     function later(ms = 2000) { if (!on()) return; clearTimeout(timer); timer = setTimeout(run, ms); if (timer.unref) timer.unref(); }
 
     return {
-      run, later,
+      run, later, past,
       touched(key) { if (KEYS.includes(key)) { if (running) again = true; else later(); } },
       start() { write(BASE, null); write(CFG, { on: true, at: 0 }); return run(); },
       stop() { clearTimeout(timer); write(CFG, null); write(BASE, null); set('off'); },
