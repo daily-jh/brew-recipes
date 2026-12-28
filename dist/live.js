@@ -3,18 +3,33 @@
 (function (root) {
   const PLATEAU_MS = 6000, SILENT_MS = 4 * 60000, LIMIT_MS = 15 * 60000;
 
+  // 저울 값이 잠깐 튀면 가장 큰 물량이나 컵 무게로 남아 단계와 끝을 잘못 안다.
+  // 물줄기(3.5ml/s)로 늘 수 없는 만큼 뛴 값은 3초 동안 이어질 때만 받는다. 컵을 올려놓은 것도 이렇게 받는다.
+  const HOLD_MS = 3000, STEP = 15, RATE = 8;
+  function steady() {
+    let value = null, at = 0, held = null;
+    return (v, now) => {
+      if (value !== null && v > value + STEP + (now - at) / 1000 * RATE) {
+        if (!held || v < held.v - STEP) held = { v, since: now };
+        if (now - held.since < HOLD_MS) return value;
+      }
+      held = null; value = v; at = now;
+      return v;
+    };
+  }
+
   function createTracker({ pours, dose, startedAt }) {
     const steps = root.Brew.timeline(pours), target = pours.reduce((n, p) => n + p.volume, 0), planned = steps.at(-1).end;
     const sums = pours.map((_, i) => pours.slice(0, i + 1).reduce((n, p) => n + p.volume, 0));
     let water = null, cup = null, firstWaterAt = null, reachedAt = [], peak = 0, roseAt = startedAt, busySeen = false, status = 'running', endedAt = null;
-    const trace = [];
+    const trace = [], waterOf = steady(), cupOf = steady();
     const end = (kind, now) => { if (status === 'running') { status = kind; endedAt = now; } };
 
     function push(t, now) {
       if (status !== 'running') return;
       if (t) {
-        if (t.waterGrams !== null && t.waterGrams !== undefined) water = Math.max(water || 0, t.waterGrams);
-        if (t.weightGrams !== null && t.weightGrams !== undefined) cup = t.weightGrams;
+        if (t.waterGrams !== null && t.waterGrams !== undefined) water = Math.max(water || 0, waterOf(t.waterGrams, now));
+        if (t.weightGrams !== null && t.weightGrams !== undefined) cup = cupOf(t.weightGrams, now);
         if (t.busy) busySeen = true;
       }
       if (water > 0.5 && firstWaterAt === null) { firstWaterAt = now; roseAt = now; }
