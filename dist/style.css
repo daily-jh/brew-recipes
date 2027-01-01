@@ -700,3 +700,24 @@ p.todo-row::after{content:none}
 .versus-key .k-pair-a::before{background:var(--compare)}
 .pair-table{width:100%;border-collapse:collapse;font-size:14px}.pair-table th,.pair-table td{padding:8px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 .pair-table th[scope="row"]{color:var(--soft);font-weight:500;white-space:nowrap}.pair-table thead small{display:block;font-size:12px;font-weight:500;color:var(--soft)}
+
+/* 다음에 살 원두: 결론을 먼저 크게, 까닭은 점으로, 나머지는 접어 둔다 */
+.next-part{margin-top:18px}.next-part+.next-part{padding-top:20px;border-top:1px solid var(--line-strong)}
+.next-part h3{font-size:14px;font-weight:650;color:var(--soft)}
+.next-part h4{font-size:15px;font-weight:700}
+.next-top{display:grid;gap:8px;margin:4px 0 12px}
+.next-name{font-size:19px;font-weight:750;letter-spacing:-.02em;line-height:1.4}.next-name a,#next .rebuy strong a{padding:11px 0}.next-name a{color:inherit;text-decoration-color:var(--line-strong);text-underline-offset:4px}.next-name .badge{vertical-align:3px}
+.next-said{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.next-top .btn{margin-top:4px}
+.cup-dots{display:inline-flex;gap:4px;flex:none}.cup-dots i{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--green)}.cup-dots .on{background:var(--green)}
+.cup-bar{display:block;flex:none;width:108px;height:10px;border-radius:5px;border:1.5px solid var(--green);overflow:hidden}.cup-bar i{display:block;height:100%;background:var(--green)}
+.proof{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.proof li{display:grid;grid-template-columns:96px minmax(0,1fr) auto;align-items:center;gap:10px;font-size:14px;font-weight:650}.proof small{grid-column:3;font-size:13px;font-weight:500;color:var(--soft)}
+.next-fold:last-child{border-bottom:0}.next-fold summary small{display:block;font-size:13px;font-weight:500;color:var(--soft)}
+.next-fold summary{padding:8px 0}.next-fold>.stack>:first-child{margin-top:0}
+.traits{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}.traits li{padding:4px 10px;border-radius:999px;background:var(--surface-2);font-size:13px;font-weight:650}.traits small{font-size:12px;font-weight:500;color:var(--soft)}.traits .like{background:var(--green-soft)}
+.finds{margin:6px 0 0;padding:0;list-style:none}.finds summary{padding:12px 0;gap:10px}.finds summary>span:first-child{min-width:0;flex:1}.finds summary strong{display:block;font-size:15px;line-height:1.4}.finds summary small{font-size:13px;font-weight:500;color:var(--soft)}
+.finds summary .badge{flex:none}.finds summary::after{margin-left:2px}
+.find-go{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}.find-go .btn{min-width:0;width:100%}
+@media(max-width:359px){.proof li{grid-template-columns:76px minmax(0,1fr) auto;gap:8px}.cup-dots{gap:3px}.cup-dots i{width:9px;height:9px}}
+@media(min-width:900px){.next-top .btn{justify-self:start}}

@@ -26,7 +26,8 @@
     let live = null, form = null, openBrew = '', shopQuery = '', find = null, monthKey = '', bagText = '';
     let reading = read(READING) || '', answer = null, readText = '', openShot = ''; // 레시피를 고르는 중인 원두와 AI가 준 답
     let duels = list(DUELS), duel = read(DUEL), revealed = null;
-    let picks = T.makePicks(read(PICKS)), pickText = '', pickOpen = false, pairWith = ''; // AI가 찾아 준 살 원두, 견줄 잔
+    let picks = T.makePicks(read(PICKS)), pickText = '', openPick = null, pairWith = ''; // AI가 찾아 준 살 원두, 견줄 잔
+    const folds = new Set(); // 다음에 살 원두에서 펼쳐 둔 칸
     const setPicks = next => { picks = T.makePicks(next); write(PICKS, picks); };
 
     let versions = J.mergeVersions({}, read(VERSIONS), nowIso());
@@ -989,48 +990,66 @@
         <p class="small soft">맛은 분쇄도에 따라서도 달라져요. 잔이 쌓일수록 더 믿을 만해져요.</p><a class="link small" href="#beans">다음에 살 원두 보기</a>` : `<p>${left > 0 ? `맛을 ${left}잔 더 남기면` : '같은 산지나 가공의 원두로 세 잔이 모이면'} 어떤 산지와 가공, 배전도가 잘 맞는지 알려 드려요.</p>`}</section>`;
     }
     const saidOf = x => x.good ? `${x.rated}잔 중 ${x.good}잔이 딱 좋았어요` : x.again ? '또 마시고 싶다고 했어요' : `내 등급이 ${x.bean.grade}예요`;
-    function nextBox() {
-      const p = taste(), x = T.rebuyPick(beans, seen()), d = T.direction(p), got = d ? T.AXES.map(([k]) => d[k]).filter(Boolean) : [], pack = supply().pack;
-      const q = d ? `${d.origin ? `${d.origin.name} ` : ''}${d.process ? `${d.process.name} ` : ''}${d.roast ? `${ROAST_WORD[d.roast.name]} ` : ''}원두 ${pack}g` : '';
-      const mine = x ? `<li><div><p class="small soft">다시 산다면</p><strong><a href="#flavor?bean=${x.bean.id}">${esc(x.bean.name)}</a></strong> ${gradeTag(x.bean)}<p class="small">${saidOf(x)}${x.bean.left > 0 ? `. 지금 ${cupsLeft(x.bean)}잔 남아 있어요` : ''}</p>${x.bean.price ? `<p class="small soft">지난번 ${x.bean.grams}g ${won(x.bean.price)}, 한 잔 ${won(J.cupPrice(x.bean))}</p>` : ''}</div>
-          <a class="btn sm" href="${esc(x.bean.url || naver(`${x.bean.shop} ${x.bean.name} 원두`))}" ${ext} data-buy="${esc(x.bean.shop)}" data-buy-name="${esc(x.bean.name)}">${x.bean.url ? '다시 사기' : '네이버에서 찾기'}</a></li>` : '';
-      const fresh = d ? `<li><div><p class="small soft">새로 산다면</p><strong>${got.map(g => esc(g.name)).join(', ')}</strong><p class="small">${got.map(g => esc(sip(g))).join(', ')}이 딱 좋았어요</p></div><a class="btn sm" href="${esc(naver(q))}" ${ext}>네이버에서 찾기</a></li>` : '';
-      const found = picks.map((k, i) => { const near = nearText(T.asBean(k), p), cup = J.cupPrice(k); return `<li><div><strong>${esc(k.name)}</strong><p class="small soft">${[k.shop, k.origin, k.process, k.roast].filter(Boolean).map(esc).join(' · ')}</p>${near ? `<p class="small">${esc(near)}</p>` : ''}${k.why ? `<p class="small">${esc(k.why)}</p>` : ''}${k.price ? `<p class="small soft">${k.grams ? `${k.grams}g ` : ''}${won(k.price)}${cup ? `, 한 잔 ${won(cup)}` : ''}</p>` : ''}<button type="button" class="link small" data-pick-drop="${i}">목록에서 빼기</button></div>
-          <a class="btn sm" href="${esc(k.url || naver(`${k.shop} ${k.name} 원두`))}" ${ext} data-buy="${esc(k.shop)}" data-buy-name="${esc(k.name)}">${k.url ? '보러 가기' : '네이버에서 찾기'}</a></li>`; }).join('');
-      return `<section class="block stack" id="next"><h2>다음에 살 원두</h2>
-        ${mine || fresh ? `<ul class="rebuy">${mine}${fresh}</ul>` : `<p>${p.cups ? '아직 추천할 만큼 기록이 모이지 않았어요.' : '아직 맛을 남긴 잔이 없어요.'} 마신 잔에 맛을 남기면 다시 살 원두와 새로 살 방향을 까닭과 함께 골라 드려요. 그전에는 AI에 먼저 물어볼 수 있어요.</p>`}
-        ${found ? `<div><p class="pick-label">AI가 찾아 준 원두</p><p class="small soft">가격과 재고는 바뀔 수 있으니 판매처에서 확인하세요.</p><ul class="rebuy">${found}</ul></div>` : ''}
-        <details id="pick-box" ${pickOpen ? 'open' : ''}><summary>AI에 지금 파는 원두 물어보기</summary><div class="stack">
-          <p class="small soft">내 입맛 요약, 마셔 본 원두 이름, 판매처 목록이 질문에 담겨요. 받은 답을 복사해 돌아오면 여기에 모아 둬요.</p>
-          ${ctx.askButtons('buy')}
-          <details><summary>질문 글 보기</summary><pre class="code-box">${esc(buyText())}</pre></details>
-          <button type="button" class="btn" data-pick-paste>복사한 답 붙여 넣기</button>
-          <label for="pick-text">직접 붙여 넣기</label><textarea id="pick-text" spellcheck="false">${esc(pickText)}</textarea><button type="button" class="btn subtle" data-pick-read>이 답으로 담기</button>
-          <p id="pick-err" class="small warn" role="alert"></p></div></details></section>`;
+    // 잔 하나가 점 하나, 칠한 점이 딱 좋았던 잔이다. 잔이 많으면 점 대신 막대로 그린다.
+    const cupDots = (good, rated) => !rated ? '' : rated > 8 ? `<span class="cup-bar" aria-hidden="true"><i style="width:${Math.round(good / rated * 100)}%"></i></span>` : `<span class="cup-dots" aria-hidden="true">${'<i class="on"></i>'.repeat(good)}${'<i></i>'.repeat(rated - good)}</span>`;
+    const proof = rows => rows.length ? `<ul class="proof">${rows.map(g => `<li><span>${esc(g.name)}</span>${cupDots(g.good, g.rated)}<small>${g.rated ? `${g.rated}잔 중 ${g.good}잔` : '처음이에요'}</small></li>`).join('')}</ul>` : '';
+    // 이 원두의 산지, 가공, 배전도마다 내가 마신 잔. 적히지 않은 것은 넣지 않는다.
+    function traitRows(bean, p) {
+      const w = C.wanted(bean), names = { origin: w.origins, process: w.process ? [w.process] : [], roast: w.roast ? [w.roast] : [] };
+      return T.AXES.flatMap(([k]) => names[k].map(name => p[k].find(g => g.name === name) || { name, rated: 0, good: 0 }));
     }
+    // 위에서 점으로 이미 보인 것이라 원두마다는 짧게 적는다. 절반 넘게 좋았던 것만 색을 입힌다.
+    const traitPills = rows => rows.length ? `<ul class="traits">${rows.map(g => `<li class="${g.fit === 'like' ? 'like' : ''}">${esc(g.name)} <small>${g.rated ? `${g.rated}잔 중 ${g.good}잔` : '처음'}</small></li>`).join('')}</ul>` : '';
+    const fold = (key, title, body, sub = '') => `<details class="next-fold" ${folds.has(key) ? 'open' : ''}><summary data-fold="${key}"><span>${title}${sub ? `<small>${sub}</small>` : ''}</span></summary><div class="stack">${body}</div></details>`;
+    const shopLink = (b, text, cls) => `<a class="btn ${cls}" href="${esc(b.url || naver(`${b.shop} ${b.name} 원두`))}" ${ext} data-buy="${esc(b.shop)}" data-buy-name="${esc(b.name)}">${b.url ? text : '네이버에서 찾기'}</a>`;
+
+    // 다시 살 원두 하나를 먼저 보이고, 마셔 본 다른 원두는 접어 둔다.
+    function againPart() {
+      const x = T.rebuyPick(beans, seen()), rest = J.rank(beans, seen()).filter(y => y.cups > 0 && !(x && y.bean.id === x.bean.id)).slice(0, 5);
+      if (!x && !rest.length) return '';
+      const price = b => b.price ? `<p class="small soft">지난번 ${b.grams}g ${won(b.price)}${J.cupPrice(b) ? `, 한 잔 ${won(J.cupPrice(b))}` : ''}</p>` : '';
+      const top = x ? `<div class="next-top"><p class="next-name"><a href="#flavor?bean=${x.bean.id}">${esc(x.bean.name)}</a> ${gradeTag(x.bean)}</p><p class="next-said">${x.good ? cupDots(x.good, x.rated) : ''}<span>${saidOf(x)}</span></p>${price(x.bean)}${shopLink(x.bean, '다시 사기', '')}</div>`
+        : '<p class="small soft">다시 권할 만큼 딱 좋았던 원두는 아직 없어요.</p>';
+      const rows = rest.map(({ bean: b, cups, rated, good, again }) => `<li><div><strong><a href="#flavor?bean=${b.id}">${esc(b.name)}</a></strong> ${gradeTag(b)}<p class="next-said small">${cupDots(good, rated)}<span>${rated ? good ? `${rated}잔 중 ${good}잔이 딱 좋았어요` : '딱 좋은 잔이 없었어요' : `${cups}잔을 마셨고 맛은 아직 남기지 않았어요`}${again ? '. 또 마시고 싶은 원두예요' : ''}</span></p>${J.cupPrice(b) ? `<p class="small soft">지난번 한 잔 ${won(J.cupPrice(b))}</p>` : ''}</div>${shopLink(b, '다시 사기', 'sm')}</li>`).join('');
+      return `<div class="next-part"><h3>다시 산다면</h3>${top}${rest.length ? fold('drunk', `${x ? '다른 ' : ''}마셔 본 원두 ${rest.length}개`, `<ul class="rebuy">${rows}</ul>`) : ''}</div>`;
+    }
+
+    // AI가 찾아 준 원두. 내 입맛과 가까운 것부터 한 줄씩 보이고, 누르면 까닭이 열린다.
+    const NEAR = { near: [0, '가까워요'], even: [1, '반반이에요'], mixed: [2, '반반이에요'], unknown: [3, '아직 몰라요'], far: [4, '멀 수 있어요'] };
+    function pickList(p) {
+      if (!picks.length) return '';
+      const rows = picks.map((k, i) => ({ k, i, n: T.likeness(T.asBean(k), p) })).sort((a, b) => NEAR[a.n.key][0] - NEAR[b.n.key][0] || b.n.score - a.n.score || a.i - b.i);
+      const keyOf = k => `${k.shop}|${k.name}`, shown = openPick === null ? keyOf(rows[0].k) : openPick;
+      return `<div><p class="pick-label">AI가 찾아 준 원두 ${rows.length}가지</p><p class="small soft">내 입맛과 가까운 순서예요. 가격과 재고는 바뀔 수 있으니 판매처에서 확인하세요.</p>
+        <ul class="finds">${rows.map(({ k, i, n }) => { const cup = J.cupPrice(k), notes = F.parse(k.notes); return `<li><details name="next-pick" ${shown === keyOf(k) ? 'open' : ''}><summary data-pick-open="${esc(keyOf(k))}"><span><strong>${esc(k.name)}</strong><small>${[esc(k.shop), cup ? `한 잔 ${won(cup)}` : ''].filter(Boolean).join(' · ')}</small></span><span class="badge ${n.key === 'near' ? 'cloud' : ''}">${NEAR[n.key][1]}</span></summary>
+          <div class="stack">${traitPills(traitRows(T.asBean(k), p))}${notes.length ? `<ul class="notes" aria-label="컵 노트">${notes.map(x => `<li>${dot(x.family)}${esc(x.word)}</li>`).join('')}</ul>` : ''}${k.why ? `<p class="small">${esc(k.why)}</p>` : ''}${k.price ? `<p class="small soft">${k.grams ? `${k.grams}g ` : ''}${won(k.price)}</p>` : ''}
+          <div class="find-go">${shopLink(k, '판매처에서 보기', '')}<button type="button" class="btn subtle" data-pick-drop="${i}">빼기</button></div></div></details></li>`; }).join('')}</ul></div>`;
+    }
+
+    // 새로 살 방향. 직접 고르면 그 방향이 이 자리와 AI 질문에 함께 쓰인다.
+    function freshPart(p) {
+      const d = T.direction(p), want = wantNow(), pack = supply().pack, got = d ? T.AXES.map(([k]) => d[k]).filter(Boolean) : [];
+      const kind = find ? [want.process] : [d && d.origin, d && d.process].filter(Boolean).map(g => g.name), roast = find ? want.roast : d && d.roast ? d.roast.name : '';
+      const title = [kind.join(' '), roast && ROAST_WORD[roast]].filter(Boolean).join(', '), query = find || !d ? `${ROAST_WORD[want.roast]} ${want.process} 원두 ${pack}g` : `${kind.join(' ')} ${roast ? `${ROAST_WORD[roast]} ` : ''}원두 ${pack}g`.trim();
+      const go = `<a class="btn" href="${esc(naver(query))}" ${ext}>네이버에서 찾기</a>`, rows = find ? traitRows({ name: '', process: want.process, roast: want.roast }, p) : got;
+      const open = brews.find(b => b.status === 'done' && b.taste === null && beanOf(b.beanId) && !hidden(b)), left = T.SURE - p.cups;
+      const seg = (key, name, values) => `<div><p class="pick-label">${name}</p><div class="pick" role="group" aria-label="${name}">${values.map(v => `<button type="button" data-find="${key}" data-value="${v}" aria-pressed="${want[key] === v}">${v}</button>`).join('')}</div></div>`;
+      const top = find || d ? `<div class="next-top"><p class="next-name">${esc(title)}</p><p class="small soft">${find ? '직접 고른 방향이에요. ' : ''}마신 잔 가운데 딱 좋았던 잔이에요.</p>${proof(rows)}${go}</div>`
+        : `<div class="next-top">${left > 0 ? `<p class="next-name">맛을 ${left}잔 더 남기면 골라 드려요</p>` : '<p class="next-name">잘 맞는 쪽을 아직 찾지 못했어요</p>'}<p class="small soft">${left > 0 ? '어떤 산지와 가공, 배전도가 잘 맞는지 마신 잔에서 찾아요.' : '같은 산지나 가공으로 딱 좋은 잔이 더 모이면 방향을 골라 드려요.'}</p>${open ? `<a class="btn" href="#journal?open=${esc(open.id)}">최근 잔에 맛 남기기</a>` : ''}</div>`;
+      return `<div class="next-part"><h3>새로 산다면</h3>${top}
+        ${pickList(p)}
+        ${fold('ask', picks.length ? 'AI에 다시 물어보기' : 'AI에 지금 파는 원두 물어보기', `<h4>1. 질문 보내기</h4><p class="small soft">내 입맛 요약, 마셔 본 원두 이름, 판매처 목록이 질문에 담겨요.</p>${ctx.askButtons('buy')}
+          <details><summary>질문 글 보기</summary><pre class="code-box">${esc(buyText())}</pre></details>
+          <h4>2. 받은 답을 복사해 돌아오기</h4><button type="button" class="btn" data-pick-paste>복사한 답 붙여 넣기</button>
+          <label for="pick-text">직접 붙여 넣기</label><textarea id="pick-text" spellcheck="false">${esc(pickText)}</textarea><button type="button" class="btn subtle" data-pick-read>이 답으로 담기</button>
+          <p id="pick-err" class="small warn" role="alert"></p>`, picks.length ? '' : p.cups ? '내 입맛에 맞춰 세 가지를 찾아 줘요' : '기록이 없어도 물어볼 수 있어요')}
+        ${fold('find', '배전도와 가공 직접 고르기', `<p class="small soft">고른 방향은 AI에 물을 때도 함께 써요.</p>${seg('roast', '배전도', J.ROASTS)}${seg('process', '가공', J.PROCESSES)}${find ? '<button type="button" class="link small" data-find-reset>내 입맛에 맞춘 방향으로 되돌리기</button>' : d ? '' : go}`)}</div>`;
+    }
+    const nextBox = () => `<section class="block" id="next"><h2>다음에 살 원두</h2>${againPart()}${freshPart(taste())}</section>`;
     function takePicks(raw) {
       let got; try { got = T.parsePicks(raw); } catch (err) { document.getElementById('pick-err').textContent = err.message; return; }
-      setPicks([...got, ...picks]); pickText = ''; pickOpen = false; notify(`살 만한 원두 ${got.length}가지를 담았어요`); render();
+      setPicks([...got, ...picks]); pickText = ''; openPick = null; folds.delete('ask'); notify(`살 만한 원두 ${got.length}가지를 담았어요`); render();
       document.getElementById('next').scrollIntoView({ block: 'start' });
-    }
-
-    function rebuy() {
-      const top = T.rebuyPick(beans, seen()), rows = J.rank(beans, seen()).filter(x => x.cups > 0 && !(top && x.bean.id === top.bean.id)).slice(0, 5);
-      return rows.length ? `<section class="block"><h2>마셔 본 원두</h2><p class="small soft">내 등급과 맛이 좋았던 순서예요.</p><ul class="rebuy">${rows.map(({ bean: b, cups, rated, good, again }) => {
-        const price = J.cupPrice(b);
-        return `<li><div><strong><a href="#flavor?bean=${b.id}">${esc(b.name)}</a></strong> ${gradeTag(b)}<p class="small soft">${good ? `${cups}잔 중 ${good}잔이 딱 좋았어요` : rated ? `${cups}잔을 마셨고 아직 딱 맞은 잔은 없어요` : `${cups}잔을 마셨고 맛은 아직 남기지 않았어요`}${again ? '. 또 마시고 싶은 원두예요' : ''}</p>${b.price ? `<p class="small">지난번 ${b.grams}g ${won(b.price)}, 한 잔 ${won(price)}</p>` : ''}</div>
-          <a class="btn sm" href="${esc(b.url || naver(`${b.shop} ${b.name} 원두`))}" ${ext} data-buy="${esc(b.shop)}" data-buy-name="${esc(b.name)}">${b.url ? '다시 사기' : '네이버에서 찾기'}</a></li>`;
-      }).join('')}</ul></section>` : '';
-    }
-
-    function finder() {
-      const want = wantNow();
-      const seg = (key, values) => `<div class="pick" role="group">${values.map(v => `<button type="button" data-find="${key}" data-value="${v}" aria-pressed="${want[key] === v}">${v}</button>`).join('')}</div>`;
-      const query = `${ROAST_WORD[want.roast]} ${want.process} 원두 ${supply().pack}g`;
-      return `<section class="block stack" id="find"><h2>새 원두 찾기</h2>
-        <p class="small soft">배전도와 가공을 직접 골라 찾아요. 위에서 AI에 물을 때도 이 방향으로 물어요.</p>
-        <div><p class="pick-label">배전도</p>${seg('roast', J.ROASTS)}</div><div><p class="pick-label">가공</p>${seg('process', J.PROCESSES)}</div>
-        <a class="btn subtle" href="${esc(naver(query))}" ${ext}>네이버에서 ‘${esc(query)}’ 찾기</a></section>`;
     }
 
     function shopList() {
@@ -1052,7 +1071,7 @@
         ${readBox()}${supplyHero(s)}${beanForm()}
         <div class="hub-2col"><div class="stack">
           ${stock.length ? `<section><h2 class="sec">내 봉투</h2><ul class="bags">${stock.map(bag).join('')}</ul></section>` : ''}
-          ${nextBox()}${rebuy()}${finder()}
+          ${nextBox()}
           ${gone.length ? `<section class="block card-details"><details><summary>다 마신 봉투 ${gone.length}개</summary><ul class="bags">${gone.map(bag).join('')}</ul></details></section>` : ''}</div>
         <section class="block"><div class="title"><h2>판매처</h2></div><input class="field" id="shop-q" type="search" placeholder="로스터리 이름 찾기" aria-label="로스터리 이름 찾기" value="${esc(shopQuery)}" style="margin-top:10px"><ul class="shop-list" id="shop-list">${shopList()}</ul>
           <label for="ship-days">주문하고 받기까지</label><select id="ship-days">${[1, 2, 3, 4, 5, 7].map(n => `<option value="${n}" ${prefs.ship === n ? 'selected' : ''}>${n}일</option>`).join('')}</select>
@@ -1275,12 +1294,16 @@
         openForm(old ? { ...old, id: '', left: undefined, roastedOn: '' } : k ? { ...k, grams: k.grams || undefined, about: J.makeAbout({ origin: k.origin, notes: k.notes, from: 'search' }) } : { shop: p.shop }); return true;
       }
       if (hit('[data-pick-paste]')) {
-        pickOpen = true;
+        folds.add('ask');
         let raw; try { raw = await navigator.clipboard.readText(); } catch { document.getElementById('pick-text').focus(); document.getElementById('pick-err').textContent = '브라우저가 붙여 넣기를 막았어요. 위 칸을 길게 눌러 붙여 넣어 주세요.'; return true; }
         takePicks(raw); return true;
       }
-      if (hit('[data-pick-read]')) { pickOpen = true; pickText = document.getElementById('pick-text').value; takePicks(pickText); return true; }
+      if (hit('[data-pick-read]')) { folds.add('ask'); pickText = document.getElementById('pick-text').value; takePicks(pickText); return true; }
       if ((b = hit('[data-pick-drop]'))) { setPicks(picks.filter((_, i) => i !== Number(b.dataset.pickDrop))); notify('목록에서 뺐어요'); render(); return true; }
+      if (hit('[data-find-reset]')) { find = null; render(); return true; }
+      // 접고 펴는 것은 브라우저가 한다. 다시 그려도 그대로 있게 적어 두기만 한다.
+      if ((b = hit('[data-fold]'))) { if (b.parentElement.open) folds.delete(b.dataset.fold); else folds.add(b.dataset.fold); return true; }
+      if ((b = hit('[data-pick-open]'))) { openPick = b.parentElement.open ? '' : b.dataset.pickOpen; return true; }
       if ((b = hit('[data-find]'))) { find = { ...wantNow(), [b.dataset.find]: b.dataset.value }; render(); return true; }
       if ((b = hit('[data-goto]'))) { document.getElementById(b.dataset.goto).scrollIntoView({ behavior: 'smooth', block: 'start' }); return true; }
       return false;
@@ -1366,7 +1389,7 @@
       if (name === 'grind' && findRecipe(params.recipe)) dial = { slug: params.recipe, click: 0 };
       if (name === 'journal' && params.open) openBrew = params.open;
       if (name !== 'journal') pairWith = '';
-      if (name !== 'beans') { pickOpen = false; pickText = ''; }
+      if (name !== 'beans') { folds.clear(); openPick = null; pickText = ''; }
       if (name === 'backup') {
         setBackup({ seen: Date.now() }); loadDaily().catch(() => {});
         // 새로고침이나 뒤로 가기로 다시 보내지 않게 주소부터 바꾼다.
