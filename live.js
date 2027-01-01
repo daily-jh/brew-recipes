@@ -121,5 +121,12 @@
       <polyline class="cupline" points="${line(2)}"/><polyline class="waterline" points="${line(1)}"/></svg>`;
   }
 
-  root.BrewLive = { createTracker, rehearse, server, fill, chart };
+  // 두 잔의 부은 물(굵게)과 컵(가늘게)을 한 눈금에 겹친다.
+  function chartPair(a, b) {
+    const all = [...a, ...b], span = Math.max(1, ...all.map(p => p[0])), top = Math.max(1, ...all.flatMap(p => [p[1] || 0, p[2] || 0])) * 1.06;
+    const line = (t, k, c) => `<polyline class="${c}" points="${t.filter(p => p[k] !== null).map(p => `${(p[0] / span * 100).toFixed(2)} ${(100 - p[k] / top * 100).toFixed(2)}`).join(' ')}"/>`;
+    return `<svg class="versus" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${line(a, 2, 'pair-a thin')}${line(b, 2, 'pair-b thin')}${line(a, 1, 'pair-a')}${line(b, 1, 'pair-b')}</svg>`;
+  }
+
+  root.BrewLive = { createTracker, rehearse, server, fill, chart, chartPair };
 })(globalThis);

@@ -694,3 +694,9 @@ p.todo-row::after{content:none}
   .quick-3 .btn{width:auto;padding:8px 16px}
 }
 
+
+/* 두 잔 비교 */
+.versus .pair-a{stroke:var(--compare)}.versus .pair-b{stroke:var(--water)}.versus .thin{stroke-width:1.5;stroke-dasharray:4 3}
+.versus-key .k-pair-a::before{background:var(--compare)}
+.pair-table{width:100%;border-collapse:collapse;font-size:14px}.pair-table th,.pair-table td{padding:8px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.pair-table th[scope="row"]{color:var(--soft);font-weight:500;white-space:nowrap}.pair-table thead small{display:block;font-size:12px;font-weight:500;color:var(--soft)}
