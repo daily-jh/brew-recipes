@@ -15,7 +15,7 @@
 | `src/machine.js` | 화면 HTML: `checkBox` `stepRow` `careBox` (머신 점검과 청소) `slotBox` (머신 A·B·C에 넣기) |
 | `src/live.js` | 그림만: `server`(컵) `fill` `chart`(계획과 실제) |
 
-고치지 않는 곳: `src/ble.js` `src/grind.js` `src/flavor.js` `src/journal.js` `src/shots.js` `src/backup.js` `src/sync.js` `src/logic.js` `src/ai.js` `src/account.js` `src/ledger.py` `src/register.py`, `src/live.js`의 `createTracker`와 `rehearse`, `src/machine.js`의 `tests`와 위쪽 계산, 그리고 `dist/` `notebook/`(빌드 결과).
+고치지 않는 곳: `src/ble.js` `src/grind.js` `src/flavor.js` `src/taste.js` `src/journal.js` `src/shots.js` `src/backup.js` `src/sync.js` `src/logic.js` `src/ai.js` `src/account.js` `src/ledger.py` `src/register.py`, `src/live.js`의 `createTracker`와 `rehearse`, `src/machine.js`의 `tests`와 위쪽 계산, 그리고 `dist/` `notebook/`(빌드 결과).
 
 ### 이름을 바꾸면 기능이 멈추는 것
 

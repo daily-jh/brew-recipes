@@ -35,6 +35,7 @@ class BuildIntegrityTest(unittest.TestCase):
             "ai.js",
             "grind.js",
             "flavor.js",
+            "taste.js",
             "logic.js",
             "account.js",
             "beans.js",
