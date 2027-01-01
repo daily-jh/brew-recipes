@@ -1494,7 +1494,7 @@
     server: () => server,
     ownKeys: () => Object.keys(localStorage).filter(k => k.startsWith('brew-') && k !== 'brew-xbloom-session' && !k.startsWith('brew-sync')),
     // 보관 파일에 담을 것. 로그인 토큰, 예약, 진행 중인 추출은 넣지 않는다.
-    extras: () => ({ recipes: customRecipes, links, brewed, settings: { last, pins, skin, care: machine.care() } }),
+    extras: () => ({ recipes: customRecipes, links, brewed, settings: { last, pins, skin, care: machine.care(), picks: screens.picks() } }),
     restore(raw, empty, versions, replace) {
       if (replace) { customRecipes = []; links = migrate(coreRecipes, null, nowIso()); brewed = {}; }
       const wasEmpty = empty && !customRecipes.length, out = J.mergeExtras({ recipes: customRecipes, links, brewed, versions }, raw, coreRecipes), s = out.settings;
@@ -1505,6 +1505,7 @@
         if (Array.isArray(s.pins) && s.pins.length === 3 && s.pins.every(findRecipe)) { pins = s.pins; write(PINS_KEY, pins); }
         if (SKINS.includes(s.skin)) applySkin(s.skin);
         if (s.care) machine.setCare(s.care);
+        if (s.picks) screens.setPicks(s.picks);
       }
       return out;
     },
