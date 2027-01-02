@@ -719,5 +719,6 @@ p.todo-row::after{content:none}
 .finds{margin:6px 0 0;padding:0;list-style:none}.finds summary{padding:12px 0;gap:10px}.finds summary>span:first-child{min-width:0;flex:1}.finds summary strong{display:block;font-size:15px;line-height:1.4}.finds summary small{font-size:13px;font-weight:500;color:var(--soft)}
 .finds summary .badge{flex:none}.finds summary::after{margin-left:2px}
 .find-go{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}.find-go .btn{min-width:0;width:100%}
+.list-log{display:grid;gap:8px}.list-log li{display:grid;grid-template-columns:72px minmax(0,1fr);gap:10px;align-items:baseline;font-size:14px}
 @media(max-width:359px){.proof li{grid-template-columns:76px minmax(0,1fr) auto;gap:8px}.cup-dots{gap:3px}.cup-dots i{width:9px;height:9px}}
 @media(min-width:900px){.next-top .btn{justify-self:start}}

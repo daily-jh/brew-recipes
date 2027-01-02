@@ -1,7 +1,7 @@
 // 실시간 추출(#live), 추출 기록(#journal), 원두(#beans) 화면과 그 저장값.
 // app.js 가 BrewScreens.create(ctx)로 만들고, 화면을 그릴 때와 눌렀을 때 불러 준다.
 (function (root) {
-  const J = root.BrewJournal, L = root.BrewLive, AI = root.BrewAI, S = root.BrewShots, B = root.BrewBackup, G = root.BrewGrind, F = root.BrewFlavor, C = root.BrewCommunity, T = root.BrewTaste;
+  const J = root.BrewJournal, L = root.BrewLive, AI = root.BrewAI, S = root.BrewShots, B = root.BrewBackup, G = root.BrewGrind, F = root.BrewFlavor, C = root.BrewCommunity, T = root.BrewTaste, W = root.BrewBeanList, LIST = root.BrewBeanData;
   const BEANS = 'brew-beans', BREWS = 'brew-journal', PREFS = 'brew-bean-prefs', PENDING = 'brew-pending-buy', DRAFT = 'brew-live', DUELS = 'brew-duels', DUEL = 'brew-duel', READING = 'brew-reading', GRINDS = 'brew-grinds', BACKUP = 'brew-backup', PICKS = 'brew-picks', VERSIONS = 'brew-versions', UNDO = 'brew-undo', UNSURE = 'brew-unsure';
   const SAVER = '브루 백업'; // 아이폰 단축어 이름. 화면의 안내와 같아야 한다
   const naver = q => `https://search.naver.com/search.naver?query=${encodeURIComponent(q)}`;
@@ -27,6 +27,7 @@
     let reading = read(READING) || '', answer = null, readText = '', openShot = ''; // 레시피를 고르는 중인 원두와 AI가 준 답
     let duels = list(DUELS), duel = read(DUEL), revealed = null;
     let picks = T.makePicks(read(PICKS)), pickText = '', openPick = null, pairWith = ''; // AI가 찾아 준 살 원두, 견줄 잔
+    let listSort = '', listAll = false, openItem = ''; // 쌓는 원두 목록의 순서, 모두 보기, 펼친 원두
     const folds = new Set(); // 다음에 살 원두에서 펼쳐 둔 칸
     const setPicks = next => { picks = T.makePicks(next); write(PICKS, picks); };
 
@@ -1046,6 +1047,30 @@
         ${fold('find', '배전도와 가공 직접 고르기', `<p class="small soft">고른 방향은 AI에 물을 때도 함께 써요.</p>${seg('roast', '배전도', J.ROASTS)}${seg('process', '가공', J.PROCESSES)}${find ? '<button type="button" class="link small" data-find-reset>내 입맛에 맞춘 방향으로 되돌리기</button>' : d ? '' : go}`)}</div>`;
     }
     const nextBox = () => `<section class="block" id="next"><h2>다음에 살 원두</h2>${againPart()}${freshPart(taste())}</section>`;
+
+    // 매주 두 번 쌓는 원두 목록. 입맛 기록이 있으면 가까운 것부터, 없으면 한 잔 값이 낮은 것부터 보인다.
+    const STATE = { new: '새로 담음', down: '값 내림', up: '값 오름', gone: '품절' };
+    function listBox() {
+      if (!LIST || !LIST.beans.length) return '';
+      const p = taste(), knows = T.sure(p).length > 0, how = listSort || (knows ? 'taste' : 'cheap'), like = new Map(LIST.beans.map(b => [b, T.likeness(T.asBean(b), p)]));
+      const rows = W.order(LIST, how, b => { const n = like.get(b); return -NEAR[n.key][0] * 100 + n.score; }), shown = listAll ? rows : rows.slice(0, 5);
+      const sorts = [...(knows ? [['taste', '내 입맛 순']] : []), ['cheap', '값 낮은 순'], ['fresh', '새로 담은 순']];
+      const item = b => {
+        const st = W.state(b, LIST), near = like.get(b).key === 'near', notes = F.parse(b.notes), last = b.was.at(-1), key = W.keyOf(b);
+        const badge = st ? `<span class="badge ${st === 'down' || st === 'new' ? 'cloud' : ''}">${STATE[st]}</span>` : near ? '<span class="badge cloud">가까워요</span>' : '';
+        return `<li><details name="bean-item" ${openItem === key ? 'open' : ''}><summary data-item-open="${esc(key)}"><span><strong>${esc(b.name)}</strong><small>${esc(b.shop)} · 한 잔 ${won(W.cup(b))}</small></span>${badge}</summary>
+          <div class="stack">${knows ? traitPills(traitRows(T.asBean(b), p)) : ''}${notes.length ? `<ul class="notes" aria-label="컵 노트">${notes.map(x => `<li>${dot(x.family)}${esc(x.word)}</li>`).join('')}</ul>` : ''}
+          <p>${b.packs.map(k => `${k.g}g ${won(k.won)}`).join(', ')}${b.roast ? `. ${ROAST_WORD[b.roast]}` : ''}</p>
+          ${last ? `<p class="small">${W.md(last.on)}에 ${last.g}g이 ${won(last.from)}에서 ${won(last.to)}으로 바뀌었어요.</p>` : ''}
+          <p class="small soft">${b.gone ? `${W.md(b.gone)}에 보니 품절이었어요.` : `${W.md(b.checked)}에 ${esc(b.source)}에서 본 값이에요. 배송비는 따로예요.`}</p>
+          ${shopLink(b, '판매처에서 보기', '')}</div></details></li>`;
+      };
+      return `<section class="block stack" id="bean-list"><div><h2>원두 목록</h2><p class="small soft">매주 두 번 새 원두와 값을 찾아 쌓아요. 모두 ${rows.length}가지, ${W.md(LIST.updated)}에 고쳤어요.</p></div>
+        <div class="pick" role="group" aria-label="목록 순서">${sorts.map(([k, name]) => `<button type="button" data-list-sort="${k}" aria-pressed="${how === k}">${name}</button>`).join('')}</div>
+        <ul class="finds">${shown.map(item).join('')}</ul>
+        ${rows.length > 5 ? `<button type="button" class="btn subtle" data-list-all aria-expanded="${listAll}">${listAll ? '접기' : `${rows.length}가지 모두 보기`}</button>` : ''}
+        ${fold('log', '바뀐 기록', `<ul class="list-log">${LIST.log.slice(-12).reverse().map(l => `<li><span class="small soft">${W.md(l.on)}</span><span>${esc(l.text)}</span></li>`).join('')}</ul>`)}</section>`;
+    }
     function takePicks(raw) {
       let got; try { got = T.parsePicks(raw); } catch (err) { document.getElementById('pick-err').textContent = err.message; return; }
       setPicks([...got, ...picks]); pickText = ''; openPick = null; folds.delete('ask'); notify(`살 만한 원두 ${got.length}가지를 담았어요`); render();
@@ -1072,6 +1097,7 @@
         <div class="hub-2col"><div class="stack">
           ${stock.length ? `<section><h2 class="sec">내 봉투</h2><ul class="bags">${stock.map(bag).join('')}</ul></section>` : ''}
           ${nextBox()}
+          ${listBox()}
           ${gone.length ? `<section class="block card-details"><details><summary>다 마신 봉투 ${gone.length}개</summary><ul class="bags">${gone.map(bag).join('')}</ul></details></section>` : ''}</div>
         <section class="block"><div class="title"><h2>판매처</h2></div><input class="field" id="shop-q" type="search" placeholder="로스터리 이름 찾기" aria-label="로스터리 이름 찾기" value="${esc(shopQuery)}" style="margin-top:10px"><ul class="shop-list" id="shop-list">${shopList()}</ul>
           <label for="ship-days">주문하고 받기까지</label><select id="ship-days">${[1, 2, 3, 4, 5, 7].map(n => `<option value="${n}" ${prefs.ship === n ? 'selected' : ''}>${n}일</option>`).join('')}</select>
@@ -1289,9 +1315,9 @@
       if ((b = hit('[data-bought]'))) {
         const p = read(PENDING) || {}; write(PENDING, null);
         if (b.dataset.bought === 'no') { render(); return true; }
-        const same = x => x.name === p.name && x.shop === p.shop, old = p.name && beans.filter(same).at(-1), k = !old && p.name && picks.find(same);
+        const same = x => x.name === p.name && x.shop === p.shop, old = p.name && beans.filter(same).at(-1), k = !old && p.name && picks.find(same), w = !old && !k && p.name && LIST && LIST.beans.find(same);
         if (k) setPicks(picks.filter(x => x !== k));
-        openForm(old ? { ...old, id: '', left: undefined, roastedOn: '' } : k ? { ...k, grams: k.grams || undefined, about: J.makeAbout({ origin: k.origin, notes: k.notes, from: 'search' }) } : { shop: p.shop }); return true;
+        openForm(old ? { ...old, id: '', left: undefined, roastedOn: '' } : k ? { ...k, grams: k.grams || undefined, about: J.makeAbout({ origin: k.origin, notes: k.notes, from: 'search' }) } : w ? { name: w.name, shop: w.shop, url: w.url, roast: w.roast, process: w.process, ...(w.packs.length === 1 ? { grams: w.packs[0].g, price: w.packs[0].won } : {}), about: J.makeAbout({ origin: w.origin, notes: w.notes, from: 'search' }) } : { shop: p.shop }); return true;
       }
       if (hit('[data-pick-paste]')) {
         folds.add('ask');
@@ -1304,6 +1330,9 @@
       // 접고 펴는 것은 브라우저가 한다. 다시 그려도 그대로 있게 적어 두기만 한다.
       if ((b = hit('[data-fold]'))) { if (b.parentElement.open) folds.delete(b.dataset.fold); else folds.add(b.dataset.fold); return true; }
       if ((b = hit('[data-pick-open]'))) { openPick = b.parentElement.open ? '' : b.dataset.pickOpen; return true; }
+      if ((b = hit('[data-item-open]'))) { openItem = b.parentElement.open ? '' : b.dataset.itemOpen; return true; }
+      if ((b = hit('[data-list-sort]'))) { listSort = b.dataset.listSort; openItem = ''; render(); return true; }
+      if (hit('[data-list-all]')) { listAll = !listAll; render(); if (!listAll) document.getElementById('bean-list').scrollIntoView({ block: 'start' }); return true; }
       if ((b = hit('[data-find]'))) { find = { ...wantNow(), [b.dataset.find]: b.dataset.value }; render(); return true; }
       if ((b = hit('[data-goto]'))) { document.getElementById(b.dataset.goto).scrollIntoView({ behavior: 'smooth', block: 'start' }); return true; }
       return false;
@@ -1389,7 +1418,7 @@
       if (name === 'grind' && findRecipe(params.recipe)) dial = { slug: params.recipe, click: 0 };
       if (name === 'journal' && params.open) openBrew = params.open;
       if (name !== 'journal') pairWith = '';
-      if (name !== 'beans') { folds.clear(); openPick = null; pickText = ''; }
+      if (name !== 'beans') { folds.clear(); openPick = null; openItem = ''; listAll = false; pickText = ''; }
       if (name === 'backup') {
         setBackup({ seen: Date.now() }); loadDaily().catch(() => {});
         // 새로고침이나 뒤로 가기로 다시 보내지 않게 주소부터 바꾼다.

@@ -11,11 +11,11 @@
 | `src/style.css` | 모든 CSS |
 | `src/index.html` | 뼈대, 메뉴, 시트, 알림 띠 |
 | `src/app.js` | 화면 HTML: `list`(첫 화면) `detail` `aiStudioPage` `schedulePage` `kioskPage` `connect` `account` `renderNight` |
-| `src/screens.js` | 화면 HTML: `livePage` `blindPage` `journalPage` `backupPage` `beansPage` `duelPage` `monthPage` 와 그 안의 조각 |
+| `src/screens.js` | 화면 HTML: `livePage` `blindPage` `journalPage` `backupPage` `beansPage`(원두 목록은 `listBox`) `duelPage` `monthPage` 와 그 안의 조각 |
 | `src/machine.js` | 화면 HTML: `checkBox` `stepRow` `careBox` (머신 점검과 청소) `slotBox` (머신 A·B·C에 넣기) |
 | `src/live.js` | 그림만: `server`(컵) `fill` `chart`(계획과 실제) |
 
-고치지 않는 곳: `src/ble.js` `src/grind.js` `src/flavor.js` `src/taste.js` `src/journal.js` `src/shots.js` `src/backup.js` `src/sync.js` `src/logic.js` `src/ai.js` `src/account.js` `src/ledger.py` `src/register.py`, `src/live.js`의 `createTracker`와 `rehearse`, `src/machine.js`의 `tests`와 위쪽 계산, 그리고 `dist/` `notebook/`(빌드 결과).
+고치지 않는 곳: `src/ble.js` `src/grind.js` `src/flavor.js` `src/taste.js` `src/bean-list.js` `src/journal.js` `src/shots.js` `src/backup.js` `src/sync.js` `src/logic.js` `src/ai.js` `src/account.js` `src/ledger.py` `src/register.py`, `src/live.js`의 `createTracker`와 `rehearse`, `src/machine.js`의 `tests`와 위쪽 계산, 그리고 `dist/` `notebook/`(빌드 결과).
 
 ### 이름을 바꾸면 기능이 멈추는 것
 
