@@ -9,6 +9,7 @@ from ledger import COLAB_URL, RECIPES  # noqa: E402
 
 DIST, NOTEBOOK = ROOT / "dist", ROOT / "notebook"
 ZIP_NAME = "xBloom_Studio_6종.zip"
+BEAN_DATA = "bean-list-data.js"
 PC_README = """xBloom Studio 레시피 6종 (PC용)
 
 1. Python 3.9 이상에서  pip install cryptography
@@ -123,14 +124,18 @@ def main():
         })
     template = (ROOT / "src/brew-clock.html").read_text(encoding="utf-8")
     (DIST / "brew-clock.html").write_text(template.replace("__PROFILES__", json.dumps(profiles, ensure_ascii=False).replace("<", "\\u003c")), encoding="utf-8")
-    for name in ("style.css", "logic.js", "ble.js", "grind.js", "ai.js", "journal.js", "flavor.js", "taste.js", "shots.js", "backup.js", "sync.js", "live.js", "beans.js", "community.js", "screens.js", "machine.js", "app.js", "schedule-link.js", "account.js"):
+    for name in ("style.css", "logic.js", "ble.js", "grind.js", "ai.js", "journal.js", "flavor.js", "taste.js", "shots.js", "backup.js", "sync.js", "live.js", "beans.js", "bean-list.js", "community.js", "screens.js", "machine.js", "app.js", "schedule-link.js", "account.js"):
         shutil.copy(ROOT / "src" / name, DIST / name)
+    bean_list = json.loads((ROOT / "src/bean-list.json").read_text(encoding="utf-8"))
+    (DIST / BEAN_DATA).write_text("globalThis.BrewBeanData = " + json.dumps(bean_list, ensure_ascii=False, indent=1).replace("<", "\\u003c") + ";\n", encoding="utf-8")
     if (ROOT / "src/img").exists():
         shutil.copytree(ROOT / "src/img", DIST / "img")
 
     shutil.copytree(ROOT / "src/fonts", DIST / "fonts", ignore=shutil.ignore_patterns("*.py", "glyphs.txt"))
     drawn = set((ROOT / "src/fonts/glyphs.txt").read_text(encoding="utf-8"))
-    missing = {c for f in [DIST / "index.html", *DIST.glob("*.js")] for c in f.read_text(encoding="utf-8") if "가" <= c <= "힣"} - drawn
+    # 원두 이름은 매주 바뀌므로 글꼴에 없는 글자는 기기 글꼴로 보인다.
+    pages = [f for f in [DIST / "index.html", *DIST.glob("*.js")] if f.name != BEAN_DATA]
+    missing = {c for f in pages for c in f.read_text(encoding="utf-8") if "가" <= c <= "힣"} - drawn
     if missing:
         raise SystemExit(f"글꼴에 없는 글자: {''.join(sorted(missing))}  (README의 '글꼴'대로 다시 만드세요)")
     (DIST / ".nojekyll").touch()

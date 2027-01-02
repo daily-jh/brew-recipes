@@ -39,6 +39,8 @@ class BuildIntegrityTest(unittest.TestCase):
             "logic.js",
             "account.js",
             "beans.js",
+            "bean-list.js",
+            "bean-list-data.js",
             "schedule-link.js",
             "brew-clock.html",
             "recipes.json",
