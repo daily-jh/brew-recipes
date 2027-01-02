@@ -441,6 +441,20 @@
       cup: b.cup === null || b.cup === undefined ? null : num(b.cup, 0, 2000), seconds: num(b.seconds, 0, 7200), planned: num(b.planned, 0, 7200),
       status: ['done', 'stopped', 'lost'].includes(b.status) ? b.status : 'lost', taste, strength: STRENGTHS.some(s => s.value === b.strength) ? b.strength : null, again: b.again === true, duel: text(b.duel, 40), trace,
       felt: Array.isArray(b.felt) ? [...new Set(b.felt.map(w => text(w, 30)).filter(Boolean))].slice(0, 12) : [],
+      // took 은 봉투에서 실제로 뺀 양, unused 는 남은 양에서 빼지 않기로 한 잔. 예전 기록에는 없고, 없으면 원두량만큼 뺀 것으로 본다.
+      ...(Number.isFinite(b.took) && b.took >= 0 ? { took: num(b.took, 0, 40) } : {}), ...(b.unused === true ? { unused: true } : {}),
+    };
+  }
+
+  // 잘못 고른 원두로 남은 잔을 다른 봉투로 옮긴다. 먼저 봉투에는 뺀 만큼 돌려놓고 새 봉투에서 뺀다. to 가 없으면 원두를 고르지 않은 잔이 된다.
+  // 지운 봉투의 잔은 새 봉투에서 쓴 것이 아니므로 남은 양을 건드리지 않는다.
+  function moveBrew(beans, brew, to = null) {
+    const from = beans.find(b => b.id === brew.beanId) || null, tenth = v => Math.round(v * 10) / 10;
+    if (from && to && from.id === to.id) return { beans, brew };
+    const unused = brew.unused === true || Boolean(brew.beanId && !from), back = from && !unused ? (brew.took ?? brew.dose) : 0, took = to && !unused ? tenth(Math.min(brew.dose, to.left)) : undefined;
+    return {
+      beans: beans.map(b => from && b.id === from.id ? { ...b, left: tenth(Math.min(Math.max(b.grams, b.left), b.left + back)) } : to && b.id === to.id && took ? { ...b, left: tenth(b.left - took) } : b),
+      brew: makeBrew({ ...brew, beanId: to ? to.id : '', beanName: to ? to.name : '', took, unused }),
     };
   }
 
@@ -563,7 +577,7 @@
 
   root.BrewJournal = {
     DAY, GRADES, ROASTS, PROCESSES, TASTES, STRENGTHS, tasteLabel, restDays, freshness, pace, supply, cupPrice, rank, favorite, nextGrind, nextStep, shiftRatio, withSet, baseOf, addVersion, takeGrinds, mergeVersions,
-    overhead, startFor, trim, sync, makeBean, makeBrew, makeDuel, makeRecipe, xbrwLink, fromXbrw, exportText, readBackup, merge, mergeExtras, backupDue,
+    overhead, startFor, trim, sync, makeBean, makeBrew, moveBrew, makeDuel, makeRecipe, xbrwLink, fromXbrw, exportText, readBackup, merge, mergeExtras, backupDue,
     fit, makeAbout, mergeAbout, bagPrompt, parseBag, measure, diagnose, monthOf, month, withPast, lifetime, sweetSpots, recommend, standings,
   };
 })(globalThis);

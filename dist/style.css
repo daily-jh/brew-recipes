@@ -701,6 +701,8 @@ p.todo-row::after{content:none}
 .pair-table{width:100%;border-collapse:collapse;font-size:14px}.pair-table th,.pair-table td{padding:8px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 .pair-table th[scope="row"]{color:var(--soft);font-weight:500;white-space:nowrap}.pair-table thead small{display:block;font-size:12px;font-weight:500;color:var(--soft)}
 
+.bean-fix .small{margin-top:6px}.bean-fix .btn{margin-top:8px}
+
 /* 다음에 살 원두: 결론을 먼저 크게, 까닭은 점으로, 나머지는 접어 둔다 */
 .next-part{margin-top:18px}.next-part+.next-part{padding-top:20px;border-top:1px solid var(--line-strong)}
 .next-part h3{font-size:14px;font-weight:650;color:var(--soft)}

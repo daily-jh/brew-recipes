@@ -325,3 +325,22 @@ test('잘 맞던 분쇄도는 봉투가 달라도 이름으로 잇고, 좋았던
   const more = J.sweetSpots([bag('a', '가'), bag('c', '나')], [mk('a', '가', 60, 0), mk('a', '가', 62, 0), mk('c', '나', 70, 0)]);
   assert.deepEqual([more.roast[0].name, more.roast[0].lo, more.roast[0].hi, more.roast[0].beans], ['라이트', 60, 70, 2]);
 });
+test('잘못 고른 원두의 잔을 옮기면 두 봉투의 남은 양이 함께 맞는다', () => {
+  const a = J.makeBean({ name: 'A', grams: 200, left: 100 }, 'a', iso(0)), b = J.makeBean({ name: 'B', grams: 200, left: 50 }, 'b', iso(0)), cup = o => J.makeBrew({ id: 'x', at: iso(0), slug: 's', beanId: 'a', beanName: 'A', dose: 15, grind: 60, taste: 0, felt: ['꿀'], ...o });
+  const left = r => r.beans.map(x => x.left), go = (o, to, list = [a, b]) => J.moveBrew(list, cup(o), to);
+  const r = go({}, b);
+  assert.deepEqual(left(r), [115, 35]); assert.equal(r.brew.beanId, 'b'); assert.equal(r.brew.beanName, 'B'); assert.equal(r.brew.took, 15); assert.equal(r.brew.taste, 0); assert.equal(r.brew.grind, 60); assert.deepEqual(r.brew.felt, ['꿀']);
+  const back = J.moveBrew(r.beans, r.brew, r.beans[0]);
+  assert.deepEqual(left(back), [100, 50], '다시 고르면 처음으로 돌아온다');
+  assert.deepEqual(left(go({ took: 4 }, b)), [104, 35], '봉투에 모자라게 남았던 잔은 뺀 만큼만 돌려놓는다');
+  const last = go({}, { ...b, left: 6 }, [a, { ...b, left: 6 }]);
+  assert.deepEqual(left(last), [115, 0]); assert.equal(last.brew.took, 6);
+  assert.deepEqual(left(go({ unused: true }, b)), [100, 50], '빼지 않기로 한 잔');
+  const none = go({}, null);
+  assert.deepEqual(left(none), [115, 50]); assert.equal(none.brew.beanId, ''); assert.ok(!('took' in none.brew)); assert.deepEqual(left(J.moveBrew(none.beans, none.brew, none.beans[1])), [115, 35]);
+  const gone = go({ beanId: 'z' }, b);
+  assert.deepEqual(left(gone), [100, 50], '지운 봉투의 잔'); assert.equal(gone.brew.beanId, 'b'); assert.deepEqual(left(J.moveBrew(gone.beans, gone.brew, gone.beans[0])), [100, 50]);
+  assert.deepEqual(left(go({}, b, [{ ...a, left: 195 }, b])), [200, 35], '봉투 크기를 넘지 않는다');
+  assert.deepEqual(go({}, a).beans, [a, b]);
+  assert.ok(!('took' in cup()) && !('unused' in cup()), '예전 기록의 모양은 그대로다');
+});
