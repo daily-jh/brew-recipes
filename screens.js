@@ -23,7 +23,7 @@
     const list = key => Array.isArray(read(key)) ? read(key) : [];
     let beans = list(BEANS).filter(b => b && b.id), brews = list(BREWS).filter(b => b && b.id);
     let prefs = { active: '', ship: 3, ...(read(PREFS) || {}) };
-    let live = null, form = null, openBrew = '', shopQuery = '', find = null, monthKey = '', bagText = '';
+    let live = null, form = null, openBrew = '', moved = '', shopQuery = '', find = null, monthKey = '', bagText = '';
     let reading = read(READING) || '', answer = null, readText = '', openShot = ''; // 레시피를 고르는 중인 원두와 AI가 준 답
     let duels = list(DUELS), duel = read(DUEL), revealed = null;
     let picks = T.makePicks(read(PICKS)), pickText = '', openPick = null, pairWith = ''; // AI가 찾아 준 살 원두, 견줄 잔
@@ -129,10 +129,10 @@
     }
 
     function record(draft, result, use = true) {
-      const brew = J.makeBrew({ ...draft, id: newId(), taste: null, again: false, ...result });
+      const bean = beanOf(draft.beanId), took = bean && use ? Math.min(bean.left, draft.dose) : undefined;
+      const brew = J.makeBrew({ ...draft, id: newId(), taste: null, again: false, took, unused: !use, ...result });
       brews = [brew, ...brews];
-      const bean = beanOf(brew.beanId);
-      if (bean && use) beans = beans.map(b => b === bean ? { ...b, left: Math.max(0, Math.round((b.left - brew.dose) * 10) / 10) } : b);
+      if (took) beans = beans.map(b => b === bean ? { ...b, left: Math.max(0, Math.round((b.left - brew.dose) * 10) / 10) } : b);
       save();
       return brew;
     }
@@ -262,6 +262,15 @@
 
     const tasteRow = (brew, name = 'taste') => `<div class="tastes" role="group" aria-label="맛">${J.TASTES.map(t => `<button type="button" data-${name}="${t.value}" data-brew="${brew.id}" aria-pressed="${brew.taste === t.value}">${t.label}</button>`).join('')}</div>${brew.taste === null ? '' : `<div class="tastes three" role="group" aria-label="농도 (선택)">${J.STRENGTHS.map(s => `<button type="button" data-strength="${s.value}" data-brew="${brew.id}" aria-pressed="${brew.strength === s.value}">${s.label}</button>`).join('')}</div>`}`;
 
+    // 내린 뒤에 원두를 잘못 골랐던 것을 알았을 때. 기록과 두 봉투의 남은 양을 함께 고친다.
+    function beanFix(brew) {
+      if (hidden(brew) || !beans.length) return '';
+      const b = beanOf(brew.beanId), lost = brew.beanId && !b, stock = [...beans].sort((x, y) => (y === b) - (x === b) || (y.left > 0) - (x.left > 0));
+      return `<div class="bean-fix"><label for="brew-bean">${b ? '내린 원두' : '어떤 원두였나요?'}</label><select id="brew-bean" data-brew="${brew.id}">${lost ? '<option value="" selected>원두 고르기</option>' : ''}${stock.map(x => `<option value="${esc(x.id)}" ${x === b ? 'selected' : ''}>${esc(x.name)}, ${x.left > 0 ? `${Math.round(x.left)}g 남음` : '빈 봉투'}</option>`).join('')}${lost ? '' : `<option value="" ${b ? '' : 'selected'}>원두 고르지 않음</option>`}</select>
+        <p class="small soft">${lost ? '원두를 고르면 이 잔이 그 원두의 기록으로 옮겨져요.' : '잘못 골랐으면 여기에서 바꾸세요. 남은 양도 함께 맞춰요.'}</p>
+        ${moved === brew.id && b && b.left > 0 && activeBean() !== b ? `<button type="button" class="btn subtle" data-use-bean="${b.id}">다음 잔도 이 원두로 내리기</button>` : ''}</div>`;
+    }
+
     function stepWhy(a, dose) {
       const ml = v => Math.round(v * dose);
       return {
@@ -310,7 +319,7 @@
         <div class="live-side">
           ${live.demo ? '<p class="demo-note">12배속 연습 재생이에요. 머신은 움직이지 않고 기록도 남지 않아요.</p>' : ''}
           <div ${done ? '' : 'aria-live="polite"'}><h1 tabindex="-1" id="live-head">${esc(head)}</h1></div><p class="soft" id="live-sub">${esc(sub)}</p>
-          ${done && !brew && !live.demo ? unsureBox() : ''}${brew ? `${tasteRow(brew)}${feltRow(brew)}${advice(brew)}${diagnosis(brew)}` : ''}
+          ${done && !brew && !live.demo ? unsureBox() : ''}${brew ? `${tasteRow(brew)}${beanFix(brew)}${feltRow(brew)}${advice(brew)}${diagnosis(brew)}` : ''}
           <div class="versus-box">${L.chart(r.config.pourList, v.trace)}</div>
           <p class="versus-key"><span class="k-plan">계획</span><span class="k-water">부은 물 <b id="live-water">${Math.round(v.water || 0)} / ${v.target}ml</b></span><span class="k-cup">컵</span><span class="k-time" id="live-time">${clock(v.elapsed)}</span></p>
           <ol class="steps">${r.config.pourList.map((p, i) => `<li data-step="${i}" class="${done ? 'past' : ''}"><b>${p.volume}ml</b><span>${p.temperature}°C${p.pausing ? `, ${p.pausing}초 쉬기` : ''}</span></li>`).join('')}</ol>
@@ -466,7 +475,7 @@
           <span class="brew-side"><b class="t${b.taste === null ? '' : b.taste < 0 ? ' sour' : b.taste > 0 ? ' bitter' : ' good'}">${verdict(b)}</b><small>${hidden(b) ? '' : `분쇄도 ${b.grind}`}</small></span></button>
         ${open ? `<div class="brew-body stack">${r && b.trace && !hidden(b) ? `<div class="versus-box">${L.chart(r.config.pourList, b.trace)}</div><p class="versus-key"><span class="k-plan">계획</span><span class="k-water">부은 물</span><span class="k-cup">컵</span></p>` : ''}
           ${hidden(b) ? '' : `<p class="small soft">원두 ${b.dose}g, 물 ${b.water}ml${b.cup ? `, 컵 ${b.cup}g` : ''}${b.seconds ? `, ${clock(b.seconds)}` : ''}</p>`}
-          ${!hidden(b) && !beanOf(b.beanId) && beans.length ? `<div><label for="brew-bean">어떤 원두였나요?</label><select id="brew-bean" data-brew="${b.id}"><option value="">원두 고르기</option>${beans.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></div>` : ''}
+          ${beanFix(b)}
           ${hidden(b) ? '<p class="small soft">맛 대결이 끝나면 이름과 맛 평가가 열려요.</p>' : `${tasteRow(b)}${feltRow(b)}${advice(b)}${diagnosis(b)}${pairBox(b)}`}
           <div class="btn-row"><button type="button" class="chip" data-again="${b.id}" aria-pressed="${b.again}">${b.again ? '또 마실 원두로 골랐어요' : '이 원두 또 마실래요'}</button>
           <button type="button" class="link small" data-del-brew="${b.id}">기록 지우기</button></div></div>` : ''}</li>`;
@@ -681,7 +690,7 @@
           const brew = J.fromXbrw(await f.text(), { recipes: ctx.recipes(), slug, bean });
           if (brews.some(x => x.id === brew.id)) { known++; continue; }
           brews = [brew, ...brews].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)); added++; first = first || brew.id;
-          if (bean) beans = beans.map(b => b.id === bean.id ? { ...b, left: Math.max(0, Math.round((b.left - brew.dose) * 10) / 10) } : b);
+          if (bean) { const { left } = beanOf(bean.id); brews = brews.map(x => x === brew ? { ...x, took: Math.min(left, brew.dose) } : x); beans = beans.map(b => b.id === bean.id ? { ...b, left: Math.max(0, Math.round((left - brew.dose) * 10) / 10) } : b); }
         } catch (e) { errors.push(files.length > 1 ? `${f.name}: ${e.message}` : e.message); }
       }
       if (added) { save(); openBrew = first; render(); }
@@ -1234,7 +1243,7 @@
         else if (versions[slug]) setVersions({ ...versions, [slug]: { ...versions[slug], def: 1 } });
         dial = null; notify('되돌렸어요. 바꾼 값은 버전에 남아 있어요'); render(); return true;
       }
-      if ((b = hit('[data-open-brew]'))) { openBrew = openBrew === b.dataset.openBrew ? '' : b.dataset.openBrew; pairWith = ''; render(); view(`[data-open-brew="${b.dataset.openBrew}"]`)?.focus({ preventScroll: true }); return true; }
+      if ((b = hit('[data-open-brew]'))) { openBrew = openBrew === b.dataset.openBrew ? '' : b.dataset.openBrew; pairWith = ''; moved = ''; render(); view(`[data-open-brew="${b.dataset.openBrew}"]`)?.focus({ preventScroll: true }); return true; }
       if ((b = hit('[data-again]'))) { brews = brews.map(x => x.id === b.dataset.again ? { ...x, again: !x.again } : x); save(); render(); return true; }
       if ((b = hit('[data-del-brew]'))) { brews = brews.filter(x => x.id !== b.dataset.delBrew); save(); notify('기록을 지웠어요. 원두의 남은 양은 그대로예요'); render(); return true; }
       if (hit('[data-live-end]') && live) { live.tracker.finish('done', Date.now()); end(); return true; }
@@ -1390,11 +1399,11 @@
     function change(e) {
       if (e.target.id === 'brew-bean') {
         const bean = beanOf(e.target.value), brew = brews.find(x => x.id === e.target.dataset.brew);
-        if (!bean || !brew) return true;
-        brews = brews.map(x => x === brew ? { ...x, beanId: bean.id, beanName: bean.name } : x);
-        // 지운 봉투의 잔은 새 봉투에서 쓴 것이 아니므로 남은 양을 건드리지 않는다.
-        if (!brew.beanId) beans = beans.map(b => b === bean ? { ...b, left: Math.max(0, Math.round((b.left - brew.dose) * 10) / 10) } : b);
-        save(); notify(`${bean.name}의 잔으로 옮겼어요`); render(); return true;
+        if (!brew || (!bean && !beanOf(brew.beanId))) return true;
+        const next = J.moveBrew(beans, brew, bean);
+        beans = next.beans; brews = brews.map(x => x === brew ? next.brew : x); moved = brew.id;
+        save(); notify(bean ? `${bean.name}의 잔으로 바꿨어요` : '원두를 고르지 않은 잔으로 바꿨어요'); render();
+        document.getElementById('brew-bean')?.focus({ preventScroll: true }); return true;
       }
       if (e.target.matches('[data-bean-pick]')) { useBean(e.target.value); return true; }
       if (e.target.id === 'pair-with') { pairWith = e.target.value; render(); return true; }
